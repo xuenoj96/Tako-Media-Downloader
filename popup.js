@@ -431,7 +431,7 @@ function showView(title, ...content) {
   listEl.hidden = true;
   viewEl.hidden = false;
   viewEl.replaceChildren(el('div', { className: 'view-head' },
-    el('button', { title: 'Back', onclick: hideView }, icon('back')), title), ...content);
+    el('button', { title: 'Back', onclick: hideView }, icon('back')), title), ...content.filter(c => c != null));
 }
 function hideView() { viewEl.hidden = true; listEl.hidden = false; }
 
