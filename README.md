@@ -10,12 +10,23 @@ A Windows Chrome/Chromium media downloader extension powered by `yt-dlp` and an 
 
 <p align="center">
   🎬 <a href="docs/media/grabmoji-walkthrough.mp4"><b>Watch the full walkthrough video</b></a> (1&nbsp;min 46&nbsp;s, MP4)
+  &nbsp;·&nbsp; <a href="#why-grabmoji">Why GrabmOJi?</a>
   &nbsp;·&nbsp; <a href="#installation">Install</a>
   &nbsp;·&nbsp; <a href="#usage">How to use it</a>
   &nbsp;·&nbsp; <a href="#telegram-bot-optional">Telegram bot</a>
   &nbsp;·&nbsp; <a href="#troubleshooting">Troubleshooting</a>
   &nbsp;·&nbsp; <a href="#license">License</a>
 </p>
+
+---
+
+## Why GrabmOJi?
+
+Most browser video downloaders are closed-source, ad-filled, or break on HLS streams and YouTube. GrabmOJi is built differently:
+
+- **100% open-source & local** — No ads, no tracking, and no third-party servers. Everything runs directly on your PC *(and because the Chrome Web Store bans YouTube downloaders, distributing via GitHub keeps it unrestricted and auditable)*.
+- **Dual engine** — Combines **`yt-dlp`** (~1,800 sites) with an **in-browser Scraper** that captures live streams, decrypts AES-128 HLS segments, and remuxes `.ts` → `.mp4` using your browser cookies.
+- **2 GB Telegram bot** — Optional self-hosted bot using Telegram **MTProto (`Telethon`)** to bypass the 50 MB Bot API limit and send videos straight to your phone.
 
 ---
 
