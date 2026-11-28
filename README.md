@@ -190,6 +190,8 @@ GrabmOJi/
 
 ## License
 
-GrabmOJi is released under the [MIT License](LICENSE): you can use, change and share it freely, as long as you keep the copyright notice. It comes with no warranty.
+Copyright (C) 2026 xuenoj96
+
+GrabmOJi is free software, released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0). You can use, change and share it freely. If you share a changed version, you must release its source code under GPL-3.0 too, so it stays open. It comes with no warranty.
 
 GrabmOJi doesn't include yt-dlp, FFmpeg or Deno. It runs the copies you install, and they keep their own licenses.
