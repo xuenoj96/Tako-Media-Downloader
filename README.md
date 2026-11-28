@@ -16,6 +16,11 @@
 
 Works on Windows with Chrome, Edge, Brave, Chromium and Vivaldi.
 
+<p align="center">
+  <img src="docs/screenshots/panel-light.png" alt="Tako panel in light mode" width="400">&nbsp;&nbsp;
+  <img src="docs/screenshots/panel-dark.png" alt="Tako panel in dark mode" width="400">
+</p>
+
 ---
 
 ## Why Tako?

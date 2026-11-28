@@ -24,3 +24,6 @@ docs/demo/font.ttf
 native/config.json
 native/host.bat
 native/com.grabmoji.ytdlp.json
+
+# Release archives (attached to GitHub Releases instead of git)
+release/
