@@ -516,7 +516,6 @@ function settingsView() {
       subfolder: subfolder.value.trim().replace(/^[\\/]+|[\\/]+$/g, ''),
     };
     await chrome.storage.local.set({ settings });
-    if (neverSaveHistory.checked) await chrome.storage.local.set({ history: [] });
     if (settings.container !== prevContainer || settings.height !== prevHeight) {
       for (const s of ui.values()) { delete s.choice; delete s.userPicked; } // re-pick defaults
     }

@@ -150,7 +150,7 @@ offscreen.html, .js, hls.js    downloads streams and decrypts them
 icons/                         the Tako icon
 native/                        the helper that runs yt-dlp and FFmpeg
 bot/                           the Telegram bot
-docs/demo/                     scripts that can record demo GIFs (optional)
+tests/                         automated tests (run with deno test)
 ```
 
 ---

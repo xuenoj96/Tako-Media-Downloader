@@ -863,7 +863,7 @@ async def run_job(jid: str, job: Job, rid: str, req: Request, choice: str, statu
     n = len(req.urls)
     done = ""
     is_error = False
-    log.info("Job %s started: %s (%s, %d item(s))", jid, req.title[:60], choice, n)
+    log.info("Job %s started (%s, %d item(s))", jid, choice, n)
     try:
         for i, url in enumerate(req.urls, 1):
             prefix = f"[{i}/{n}] " if n > 1 else ""
@@ -884,7 +884,7 @@ async def run_job(jid: str, job: Job, rid: str, req: Request, choice: str, statu
                 failed.append(f"{i}: {str(e).splitlines()[0][:150]}")
         if n == 1:
             await status.delete()  # the video itself is the answer
-            log.info("Job %s completed: %s", jid, req.title[:60])
+            log.info("Job %s completed (%s)", jid, choice)
             return
         done = f"✅ Sent {sent} of {n}." + ("".join(f"\n❌ {f}" for f in failed[:10]) if failed else "")
         log.info("Job %s completed playlist: %d/%d sent", jid, sent, n)
