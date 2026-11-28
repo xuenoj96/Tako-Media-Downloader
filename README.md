@@ -1,202 +1,155 @@
-# GrabmOJi
+<p align="center"><img src="icons/icon128.png" alt="Tako icon: a smiling coral octopus" width="112"></p>
 
-A Windows Chrome/Chromium media downloader extension powered by `yt-dlp` and an in-browser stream scraper, with an optional self-hosted Telegram bot for sending videos straight to your phone.
+<h1 align="center">Tako Media Downloader</h1>
 
-> **Supported browsers:** Chrome, Edge, Brave, Chromium, Vivaldi (Windows)
->
-> ⚡ **Just want to install and use it?** Skip the details and read the **[2-Minute Quick Start (no tech jargon)](QUICKSTART.md)**.
+<p align="center">Download videos from almost any website, right from your browser.<br>Free, open source, and everything runs on your own PC.</p>
 
 <p align="center">
-  <img src="docs/media/01-download.gif" alt="Opening GrabmOJi on a page with a video and downloading it" width="860">
+  <a href="QUICKSTART.md"><b>Quick start</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#how-to-use-it">How to use it</a> ·
+  <a href="#telegram-bot-optional">Telegram bot</a> ·
+  <a href="#if-something-goes-wrong">Help</a>
 </p>
 
-<p align="center">
-  🎬 <a href="docs/media/grabmoji-walkthrough.mp4"><b>Watch the full walkthrough video</b></a> (1&nbsp;min 46&nbsp;s, MP4)
-  &nbsp;·&nbsp; <a href="#why-grabmoji">Why GrabmOJi?</a>
-  &nbsp;·&nbsp; <a href="#installation">Install</a>
-  &nbsp;·&nbsp; <a href="#usage">How to use it</a>
-  &nbsp;·&nbsp; <a href="#telegram-bot-optional">Telegram bot</a>
-  &nbsp;·&nbsp; <a href="#troubleshooting">Troubleshooting</a>
-  &nbsp;·&nbsp; <a href="#license">License</a>
-</p>
+> **New here?** The **[Quick start](QUICKSTART.md)** gets you going in 4 steps, with no tech words.
+
+Works on Windows with Chrome, Edge, Brave, Chromium and Vivaldi.
 
 ---
 
-## Why GrabmOJi?
+## Why Tako?
 
-Most browser video downloaders are closed-source, ad-filled, or break on HLS streams and YouTube. GrabmOJi is built differently:
+- **No ads, no tracking.** Tako runs on your PC. Nothing is sent to anyone else's servers.
+- **Works on lots of sites.** YouTube and about 1,800 other sites through [yt-dlp](https://github.com/yt-dlp/yt-dlp), plus a built-in finder for videos on any other page.
+- **Gets your phone videos too.** An optional Telegram bot downloads links you send from your phone and sends the video back (up to 2 GB).
+- **Open source.** You can read every line. It isn't on the Chrome Web Store, because the store doesn't allow YouTube downloaders.
 
-- **100% open-source & local** — No ads, no tracking, and no third-party servers. Everything runs directly on your PC *(and because the Chrome Web Store bans YouTube downloaders, distributing via GitHub keeps it unrestricted and auditable)*.
-- **Dual engine** — Combines **`yt-dlp`** (~1,800 sites) with an **in-browser Scraper** that captures live streams, decrypts AES-128 HLS segments, and remuxes `.ts` → `.mp4` using your browser cookies.
-- **2 GB Telegram bot** — Optional self-hosted bot using Telegram **MTProto (`Telethon`)** to bypass the 50 MB Bot API limit and send videos straight to your phone.
+## What it can do
 
----
+- Download a video in the format and quality you choose, and see the file size first
+- Download audio only (MP3)
+- Download just part of a video (from 1:20 to 2:05, say)
+- Rename the file before saving
+- Download every video on a page at once
+- Download from a right-click menu, a keyboard shortcut, or a side panel
 
-## Features
-
-- **YouTube via `yt-dlp`** — Automatic detection for videos and playlists, with format/quality selection, size estimates, subtitles, cover art, and SponsorBlock.
-- **Two modes for other sites** (remembered per site):
-  - **Scraper** — Detects `<video>` tags, media links, and network streams loaded while playing. Downloads using your browser cookies, assembles HLS (`.m3u8`) streams, decrypts AES-128 segments, and remuxes `.ts` into `.mp4`.
-  - **`yt-dlp`** — Hands the page URL (and site cookies, if enabled) to `yt-dlp` (~1,800 supported sites).
-- **Flexible downloads** — Rename before saving, download audio-only, clip a specific section (`From` / `To`), preview, copy stream URLs, queue multiple downloads, or right-click any page/link/video to download.
-- **Side Panel & Popup** — Open via the toolbar icon, `Alt+Shift+D`, or dock it in the browser side panel.
-- **Telegram Bot (`bot/`)** — Send a link to your private bot from your phone; your PC downloads it and sends the video back (up to **2 GB** via Telegram MTProto / Telethon).
-
-> **Note:** DRM-protected streams (e.g. Netflix, Disney+, Prime Video) cannot be downloaded.
+> Videos protected by DRM (Netflix, Disney+, Prime Video and similar) can't be downloaded.
 >
-> **Use it responsibly:** only download videos you have the right to download, such as your own uploads, freely licensed content, or videos the site allows you to save. Respect copyright and each site's terms of service.
+> **Please use it responsibly.** Only download videos you have the right to: your own uploads, free-to-use videos, or videos a site lets you save.
 
 ---
 
-## Installation
+## Install
 
-### 1. Install dependencies
-Open PowerShell and install Deno, `yt-dlp`, and FFmpeg:
+You need to do this only once.
+
+**1. Install the tools Tako uses.** Open PowerShell and run:
 
 ```powershell
 winget install DenoLand.Deno yt-dlp.yt-dlp Gyan.FFmpeg
 ```
 
-### 2. Register the native helper
-From a normal PowerShell window inside the repo folder, run:
+**2. Set up the helper.** In PowerShell, go to the Tako folder and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "native\install.ps1"
 ```
 
-- Re-run `native\install.ps1` if you move the GrabmOJi folder.
-- To uninstall the helper later: `powershell -ExecutionPolicy Bypass -File "native\install.ps1" -Uninstall`
+If you move the Tako folder later, run this again.
 
-### 3. Load the extension
-1. Open `chrome://extensions` (or your Chromium browser's extensions page: `edge://extensions`, `brave://extensions`, …).
-2. Enable **Developer mode** (a switch in the top-right corner; in Edge it's in the left sidebar).
-3. Click **Load unpacked** and select the `GrabmOJi` folder.
-4. Click the puzzle-piece icon in the toolbar and **pin GrabmOJi** so its icon is always visible.
+**3. Add Tako to your browser.**
 
-> **Getting a new version:** download or `git pull` the new files into the same folder, then click the ↻ reload button on GrabmOJi's card in the extensions page.
+1. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
+2. Turn on **Developer mode** (top right; in Edge it's on the left).
+3. Click **Load unpacked** and pick the Tako folder.
+4. Click the puzzle-piece icon in the toolbar and **pin Tako**.
+
+**Updating:** put the new files in the same folder, then click ↻ on Tako's card in the extensions page.
 
 ---
 
-## Usage
+## How to use it
 
 ### Download a video
 
-1. Open any page with a video.
-2. Click the **GrabmOJi** toolbar icon or press **`Alt+Shift+D`**.
-3. GrabmOJi lists the videos it found. Pick a format and quality in the grey box (it shows the file size), then press **Download**.
-4. Progress shows right in the panel. When it says **✓ Saved**, the file is in your Downloads folder. **Show file** shows it in its folder.
+1. Open a page with a video.
+2. Click the **Tako** icon, or press **Alt + Shift + D**.
+3. Pick a format and quality, then click **Download**.
+4. When it says **✓ Saved**, the video is in your Downloads folder.
 
-<p align="center"><img src="docs/media/01-download.gif" alt="Downloading a video with GrabmOJi" width="860"></p>
+**No video showing?** Play the video for a few seconds, then open Tako again.
 
-> Nothing found? Start playing the video for a moment, then open the panel again (or click **Scan the page again**).
+### More options
 
-### Rename, download a section, preview
+- **Rename:** click the ✏️ pencil before downloading.
+- **The ▾ arrow** next to Download has: *Save as*, *Audio only (MP3)* (for YouTube and yt-dlp sites), *Download a section*, *Preview*, and *Copy URL*.
+- **Several videos on a page:** click **Download all**. Three run at a time; the rest wait their turn.
+- **History:** the 🕘 clock shows what you've downloaded.
+- **Right-click** a video or link and choose **Download … with Tako**.
+- **Side panel:** the ▣ button keeps Tako open at the side of the browser.
+- **Paste a link:** the 🔗 button downloads any video link you paste.
 
-- **Rename:** click the ✏️ pencil, type a new name, press Enter.
-- The **arrow ▾** next to Download has more options:
-  - *Save as…* — choose where to save it
-  - *Download with yt-dlp*
-  - *Audio only (MP3)* — on YouTube and yt-dlp sites
-  - *Download a section* — set **From** and **To** (e.g. `1:20` to `2:05`) to save only that part
-  - *Preview* — play it inside the panel before downloading
-  - *Copy URL*, *Remove from list*
+### Two ways to find videos
 
-<p align="center"><img src="docs/media/02-options.gif" alt="Renaming, the arrow menu, download a section, and preview" width="860"></p>
+For sites other than YouTube, you can switch at the bottom of the panel. Tako remembers your choice for each site.
 
-### Several videos on one page
-
-Pages with two or more videos get a **Download all** button. Up to 3 downloads run at once (change it in Settings); the rest wait as *Queued*. The 🕘 clock icon shows your download history.
-
-<p align="center"><img src="docs/media/03-download-all.gif" alt="Download all and the download history" width="860"></p>
-
-### Two modes: Scraper and yt-dlp
-
-For websites other than YouTube, switch modes at the bottom of the panel. GrabmOJi remembers your choice for each site.
-
-| Mode | How it works | Best for |
+| Mode | What it does | Use it when |
 | --- | --- | --- |
-| **Scraper** | Finds the video files in the page and downloads them in the browser, with your login cookies. Handles HLS streams and AES-128 encryption. | Sites where you're logged in, unusual players |
-| **yt-dlp** | Hands the page to `yt-dlp` (about 1,800 supported sites). | Big video sites, best quality, audio-only |
+| **Scraper** | Finds the video files on the page and downloads them in your browser, logged in as you | The site needs you to be logged in |
+| **yt-dlp** | Lets yt-dlp read the page (about 1,800 sites) | It's a well-known video site, or you want the best quality |
 
-**YouTube always uses yt-dlp.** Open a video or playlist and its card appears.
-
-<p align="center"><img src="docs/media/05-modes.gif" alt="Switching between Scraper and yt-dlp mode" width="860"></p>
+YouTube always uses yt-dlp.
 
 ### Settings
 
-Click the ⚙️ gear icon for preferred format and quality, a subfolder inside Downloads, downloads at the same time, *Ask where to save*, `.ts` → `.mp4` conversion, and the default mode. For yt-dlp there are also cookies (needed for age-restricted or members-only videos), whole playlists, subtitles and their languages, cover art, SponsorBlock, the helper status, and **Update yt-dlp**.
-
-<p align="center"><img src="docs/media/04-settings.gif" alt="The Settings view" width="860"></p>
-
-### More ways to open it
-
-- **Right-click** a video, a link, or the page → **"Download … with GrabmOJi"**.
-- **Side panel:** the ▣ button at the bottom-right docks GrabmOJi to the side of the browser, where it follows the tab you're on.
-- **Paste a URL:** the 🔗 button lets you paste any video or playlist link.
+Click the ⚙️ gear to choose your favorite format and quality, a folder inside Downloads, how many downloads run at once, subtitles, and more. If YouTube stops working, click **Update yt-dlp** here.
 
 ---
 
-## Telegram Bot (Optional)
+## Telegram bot (optional)
 
-Send a video link to your own Telegram bot from your phone—your PC downloads it and sends the file back to the chat (up to 2 GB).
+Send a video link to your own Telegram bot from your phone. Your PC downloads it and the bot sends the video back, up to 2 GB.
 
-### Setup
-1. **Install Python 3.12+** and create the bot environment:
+**Set it up (once):**
+
+1. Install Python, then set up the bot (do the [Install](#install) steps first):
    ```powershell
    winget install Python.Python.3.12
    powershell -ExecutionPolicy Bypass -File "bot\setup.ps1"
    ```
-   *(Requires `native\install.ps1` to be run first.)*
+2. In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the **bot token** it gives you.
+3. Go to [my.telegram.org](https://my.telegram.org), open **API development tools**, create an app, and copy the **api_id** and **api_hash**.
+4. Put those three into `bot\config.json`.
+5. Start `bot\start-bot.bat` and send your bot a message. It replies with your user ID. Put that ID in `"allowed_users"` in `bot\config.json` (like `[123456789]`) and restart the bot. Now only you can use it.
 
-2. **Create a bot token**: Message [@BotFather](https://t.me/BotFather) on Telegram, send `/newbot`, and copy the bot token.
-3. **Get API credentials**: Sign in at [my.telegram.org](https://my.telegram.org), open **API development tools**, create an app, and copy `api_id` and `api_hash`.
-4. **Configure & authorize**:
-   - Open `bot\config.json` (created from `bot\config.example.json`) and fill in `api_id`, `api_hash`, and `bot_token`.
-   - Run `bot\start-bot.bat` and send a message to your bot on Telegram.
-   - The bot will reply with your Telegram user ID. Add it to `"allowed_users"` in `bot\config.json` (e.g. `[123456789]`) and restart the bot.
+**Using it:** send a link and tap a quality. Send `link 1:30-2:45` to get just that part. `/settings` changes options and `/update` updates yt-dlp. Your PC must be on with the bot window open.
 
-### Bot Usage
-- Send any link and tap a quality button.
-- Send `<link> 1:30-2:45` to download only a specific section.
-- Use `/settings` in chat to toggle Quick Mode, Auto-Split (for files over 2 GB), Subtitles, SponsorBlock, and more.
-- Use `/update` to update `yt-dlp`.
-
-> **Keep private:** Never share `bot\config.json` or `bot\grabmoji-bot.session`—both are git-ignored by default.
+> **Keep `bot\config.json` and `bot\grabmoji-bot.session` private.** Anyone with them can use your bot. They're never uploaded to GitHub.
 
 ---
 
-## Troubleshooting
+## If something goes wrong
 
-| Issue | Fix |
+| Problem | Fix |
 | --- | --- |
-| `"helper not installed"` | Run `native\install.ps1` from a normal PowerShell window, then reload the extension. |
-| YouTube downloads fail | Click **Update yt-dlp** in the extension card/Settings (or run `winget upgrade yt-dlp.yt-dlp`). |
-| `"FFmpeg isn't where it was"` | FFmpeg moved after a `winget` update—re-run `native\install.ps1` and reload the extension. |
-| Site refuses download | Reload the page, play the video briefly, and try again—or switch to **yt-dlp** mode. |
+| "Helper not installed" | Run `native\install.ps1` again, then click ↻ on Tako in the extensions page |
+| YouTube stops working | Settings ⚙️ → **Update yt-dlp** |
+| "FFmpeg isn't where it was" | FFmpeg was updated. Run `native\install.ps1` again and click ↻ |
+| A site won't download | Reload the page, play the video for a moment, and try again, or switch to **yt-dlp** mode |
 
 ---
 
-## Project Structure
+## What's in the folder
 
 ```text
-GrabmOJi/
-├── manifest.json         # Extension manifest (MV3)
-├── background.js         # Service worker: media detection, queue, native messaging
-├── popup.html / .js/.css # Extension popup & side panel UI
-├── offscreen.html / .js  # Offscreen document for HLS/stream downloading & decryption
-├── hls.js                # HLS playlist & AES-128 segment handling
-├── icons/                # Extension icons
-├── docs/media/           # GIFs and the walkthrough video used in this README
-├── native/
-│   ├── install.ps1       # Registers the Deno native messaging host
-│   └── host.ts           # Native messaging bridge to yt-dlp & FFmpeg
-└── bot/
-    ├── bot.py            # Telethon MTProto Telegram bot
-    ├── scraper.py        # Headless page & stream scraper for the bot
-    ├── hls.py            # Async HLS downloader for the bot
-    ├── config.example.json
-    ├── setup.ps1
-    └── start-bot.bat
+manifest.json, background.js   the extension's brain: finds videos, runs downloads
+popup.html, .js, .css          the Tako panel
+offscreen.html, .js, hls.js    downloads streams and decrypts them
+icons/                         the Tako icon
+native/                        the helper that runs yt-dlp and FFmpeg
+bot/                           the Telegram bot
+docs/demo/                     scripts that can record demo GIFs (optional)
 ```
 
 ---
@@ -205,6 +158,6 @@ GrabmOJi/
 
 Copyright (C) 2026 xuenoj96
 
-GrabmOJi is free software, released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0). You can use, change and share it freely. If you share a changed version, you must release its source code under GPL-3.0 too, so it stays open. It comes with no warranty.
+Tako Media Downloader is free software under the [GNU General Public License v3.0](LICENSE). You can use, change and share it. If you share a changed version, you must share its source code under the same license. It comes with no warranty.
 
-GrabmOJi doesn't include yt-dlp, FFmpeg or Deno. It runs the copies you install, and they keep their own licenses.
+Tako doesn't include yt-dlp, FFmpeg or Deno. It uses the copies you install, which have their own licenses.

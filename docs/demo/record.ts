@@ -1,4 +1,4 @@
-// Records demo scenes: raw screenshots of the page and the GrabmOJi panel plus a timeline
+// Records demo scenes: raw screenshots of the page and the Tako panel plus a timeline
 // (cursor path, clicks, captions). compose.ts turns them into stage frames, GIFs and MP4s.
 import { join } from "jsr:@std/path@1.0.8";
 import { decodeBase64 } from "jsr:@std/encoding@1.0.10/base64";
@@ -139,7 +139,7 @@ const fitPanel = (panel: Page, h: number) =>
   panel.send("Emulation.setDeviceMetricsOverride", { width: 470, height: h, deviceScaleFactor: 1, mobile: false });
 
 async function scene(name: string, path: string, body: (r: Rec) => Promise<void>, { panelOpen = false } = {}) {
-  const { cdp, kill } = await launch(join(DEMO, "profile"), join(DEMO, "dl", name, "GrabmOJi demo", "Downloads"));
+  const { cdp, kill } = await launch(join(DEMO, "profile"), join(DEMO, "dl", name, "Tako demo", "Downloads"));
   try {
     const url = SITE + path;
     const page = await newPage(cdp, 960, 600, url);
@@ -166,7 +166,7 @@ const want = (n: string) => !only.length || only.includes(n);
 if (want("01-download")) await scene("01-download", "watch.html", async (r) => {
   r.caption("<em>1</em>Open any page with a video");
   await r.wait(1600);
-  r.caption("<em>2</em>Click the GrabmOJi icon &nbsp;·&nbsp; or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>");
+  r.caption("<em>2</em>Click the Tako icon &nbsp;·&nbsp; or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>");
   await r.clickExtension();
   await r.wait(900);
   r.caption("<em>3</em>It finds the video · pick a format and press Download");
@@ -238,6 +238,6 @@ if (want("05-modes")) await scene("05-modes", "watch.html", async (r) => {
   await r.until(r.panel, "!!document.querySelector('.card .fmt select') && !document.querySelector('.note')?.textContent.includes('Reading')", 30000);
   await r.wait(800);
   await r.hover(r.panel, ".fmt select", 1800);
-  r.caption("GrabmOJi remembers your choice for each site · YouTube always uses yt-dlp");
+  r.caption("Tako remembers your choice for each site · YouTube always uses yt-dlp");
   await r.clickOn(r.panel, '[data-mode="scraper"]', { after: 2200 });
 }, { panelOpen: true });

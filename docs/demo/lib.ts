@@ -1,5 +1,5 @@
 // Minimal Chrome DevTools Protocol client + helpers to drive a throwaway headless Brave
-// with the GrabmOJi extension loaded.
+// with the Tako extension loaded.
 import { dirname, fromFileUrl, join } from "jsr:@std/path@1.0.8";
 import { decodeBase64 } from "jsr:@std/encoding@1.0.10/base64";
 
@@ -132,7 +132,7 @@ export async function newPage(cdp: CDP, width: number, height: number, url = "ab
   return p;
 }
 
-/** Opens the GrabmOJi panel (popup.html) as a page that shows the tab with the given URL. */
+/** Opens the Tako panel (popup.html) as a page that shows the tab with the given URL. */
 export async function openPanel(cdp: CDP, pageUrl: string, height = 600) {
   const panel = await newPage(cdp, 470, height, `chrome-extension://${EXT_ID}/popup.html?tab=0`);
   const tabId = await panel.eval<number>(`chrome.tabs.query({}).then(ts => ts.find(t => t.url === ${JSON.stringify(pageUrl)})?.id)`);

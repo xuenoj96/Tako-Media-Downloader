@@ -154,6 +154,6 @@ for (const name of scenes) {
 if (!Deno.args.length) { // the full walkthrough only on a full run, so a partial redo can't shorten it
   const list = join(OUT, "list.txt");
   await Deno.writeTextFile(list, scenes.map((s) => `file '${join(OUT, s + ".mp4").replaceAll("\\", "/")}'`).join("\n"));
-  await ff(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", join(OUT, "grabmoji-walkthrough.mp4")]);
-  console.log("walkthrough:", (Deno.statSync(join(OUT, "grabmoji-walkthrough.mp4")).size / 1e6).toFixed(1), "MB");
+  await ff(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", join(OUT, "tako-walkthrough.mp4")]);
+  console.log("walkthrough:", (Deno.statSync(join(OUT, "tako-walkthrough.mp4")).size / 1e6).toFixed(1), "MB");
 }

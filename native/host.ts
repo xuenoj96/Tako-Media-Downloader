@@ -1,4 +1,4 @@
-// Native messaging host: lets the GrabmOJi extension run yt-dlp (and ffmpeg for .ts -> .mp4).
+// Native messaging host: lets the Tako extension run yt-dlp (and ffmpeg for .ts -> .mp4).
 // Chrome starts this through host.bat and talks to it over stdin/stdout:
 // each message is a 4-byte little-endian length followed by that many bytes of JSON.
 // Chrome starts a separate copy of this helper for every connection, so several can run at once.
@@ -31,7 +31,7 @@ const UTF8 = ["--encoding", "utf-8"];
 
 // config.json holds the tools' real paths inside WinGet's folders, and an FFmpeg upgrade moves FFmpeg to a new
 // version folder. Say so plainly instead of failing somewhere deep inside yt-dlp.
-const moved = (tool: string) => `${tool} isn't where it was when the helper was installed (probably updated) — run native\\install.ps1 again, then reload GrabmOJi.`;
+const moved = (tool: string) => `${tool} isn't where it was when the helper was installed (probably updated) — run native\\install.ps1 again, then reload Tako.`;
 function spawnTool(path: string, tool: string, opts: Deno.CommandOptions) {
   try { return new Deno.Command(path, opts).spawn(); } catch { throw new Error(moved(tool)); }
 }

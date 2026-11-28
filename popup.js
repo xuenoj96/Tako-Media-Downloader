@@ -571,7 +571,7 @@ function helpView() {
     p('• ', el('b', { textContent: 'Scraper' }), ' finds the video files in the page (<video> tags, links, the files and streams it loads while playing) and downloads them in Chrome, so your login cookies are used. Play the video if nothing shows up.'),
     p('• ', el('b', { textContent: 'yt-dlp' }), ' hands the page to yt-dlp (about 1,800 sites), with your Chrome cookies for that site unless you turn that off in Settings.'),
     p('Pick the format and quality in the grey box, rename with the pencil, then press Download. The arrow next to Download has Save as, audio only, Download a section, Preview and Copy URL.'),
-    p('Shortcuts: ', el('b', { textContent: 'Alt+Shift+D' }), ' opens this panel; right-click a video, a link or the page for “Download … with GrabmOJi”.'),
+    p('Shortcuts: ', el('b', { textContent: 'Alt+Shift+D' }), ' opens this panel; right-click a video, a link or the page for “Download … with Tako”.'),
     p('yt-dlp downloads need the helper: run ', el('code', { textContent: 'native\\install.ps1' }), ' once from a normal PowerShell window.'),
     p('Streams encrypted with AES-128 are decrypted automatically. DRM-protected streams (Widevine, PlayReady, FairPlay — Netflix, Disney+, Prime Video and the like) can’t be downloaded, same as in Video DownloadHelper.')));
 }

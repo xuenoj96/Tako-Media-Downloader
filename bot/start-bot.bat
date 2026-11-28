@@ -1,5 +1,5 @@
 @echo off
-rem Starts the GrabmOJi Telegram bot. Keep the window open while you want to use it; close it to stop.
+rem Starts the Tako Telegram bot. Keep the window open while you want to use it; close it to stop.
 setlocal
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
@@ -7,7 +7,7 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-title GrabmOJi bot
+title Tako bot
 set PYTHONUTF8=1
 ".venv\Scripts\python.exe" -u bot.py
 if errorlevel 1 (

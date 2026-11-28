@@ -15,7 +15,7 @@ $browsers = [ordered]@{
     'Vivaldi'  = 'HKCU:\Software\Vivaldi\NativeMessagingHosts'
 }
 
-$legacy = 'com.mediagrabber.ytdlp'   # the helper's name before the rename to GrabmOJi
+$legacy = 'com.mediagrabber.ytdlp'   # the helper's name in an older version
 foreach ($key in $browsers.Values) { Remove-Item "$key\$legacy" -ErrorAction SilentlyContinue }
 Remove-Item "$here\$legacy.json" -ErrorAction SilentlyContinue
 
@@ -70,7 +70,7 @@ $run = "$ytdlp,$ffmpeg,C:\Windows\System32\taskkill.exe,C:\Windows\explorer.exe"
 
 [IO.File]::WriteAllText("$here\$name.json", (@{
     name            = $name
-    description     = 'GrabmOJi yt-dlp helper'
+    description     = 'Tako yt-dlp helper'
     path            = 'host.bat'
     type            = 'stdio'
     allowed_origins = @("chrome-extension://$extId/")
@@ -83,4 +83,4 @@ foreach ($b in $browsers.Keys) {
 }
 
 Write-Host "Helper installed for $($browsers.Keys -join ', '). Downloads go to $outDir"
-Write-Host "Reload GrabmOJi on chrome://extensions to start using it."
+Write-Host "Reload Tako on chrome://extensions to start using it."

@@ -1,94 +1,79 @@
-# ⚡ GrabmOJi — 2-Minute Quick Start (No Tech Jargon)
+# Tako quick start
 
-Just want to download videos? Follow these **4 steps** in order. Don't skip any step.
+<img src="icons/icon48.png" alt="" width="48" align="right">
 
----
-
-## Step 1: Download and unzip GrabmOJi
-
-1. Click **Releases** on the right side of the GitHub page (or [go to Releases](../../releases)).
-2. Download **`GrabmOJi-v1.0.1.zip`** (the `.zip` file under *Assets*).
-3. Right-click the `.zip` file → **Extract All…** and put it somewhere safe (for example: `Documents\GrabmOJi`).
-
-> ⚠️ **Important:** Do **not** delete or move this folder later—your browser needs it to stay where it is.
+Follow these 4 steps in order. It takes about 2 minutes.
 
 ---
 
-## Step 2: Install the 3 required tools (1 command)
+## Step 1: Download Tako
 
-1. Press the **Windows key** on your keyboard, type **`PowerShell`**, and click **Windows PowerShell**.
-2. Copy and paste this exact line into PowerShell and press **Enter**:
+1. On the GitHub page, click **Releases** on the right (or [go to Releases](../../releases)).
+2. Under the newest release, open **Assets** and download the `.zip` file.
+3. Right-click the `.zip` file → **Extract All…** and put it somewhere safe, like `Documents\Tako`.
+
+> ⚠️ Don't move or delete this folder later. Your browser needs it to stay where it is.
+
+---
+
+## Step 2: Install the tools Tako needs
+
+1. Press the **Windows key**, type **PowerShell**, and open **Windows PowerShell**.
+2. Paste this line and press **Enter**:
 
    ```powershell
    winget install DenoLand.Deno yt-dlp.yt-dlp Gyan.FFmpeg
    ```
 
-3. If it asks you to agree (`[Y/N]`), type **`Y`** and press **Enter**.
-4. Wait until it says everything is installed. *(If you see a message saying one is already installed, that's fine!)*
+3. If it asks `[Y/N]`, type **Y** and press **Enter**.
+4. Wait until it finishes. "Already installed" is fine.
 
 ---
 
-## Step 3: Run the setup script
+## Step 3: Set up the helper
 
-Keep that **same PowerShell window** open:
+In the **same PowerShell window**:
 
-1. Type `cd ` (with a space after `cd`), **drag and drop** your unzipped `GrabmOJi` folder into the PowerShell window, and press **Enter**.
-2. Copy and paste this line and press **Enter**:
+1. Type `cd ` (with a space), **drag your Tako folder** into the window, and press **Enter**.
+2. Paste this line and press **Enter**:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File "native\install.ps1"
    ```
 
-3. Wait until it says **`Helper installed for ...`**. You can close PowerShell now.
+3. When it says **Helper installed**, you can close PowerShell.
 
 ---
 
-## Step 4: Add GrabmOJi to your browser
+## Step 4: Add Tako to your browser
 
-1. Open a new tab in **Chrome** (or **Edge** / **Brave**) and go to:
-   - Chrome: `chrome://extensions`
-   - Edge: `edge://extensions`
-   - Brave: `brave://extensions`
-2. Turn **ON** the **Developer mode** switch *(top-right corner in Chrome/Brave, or left sidebar in Edge)*.
-3. Click **Load unpacked**.
-4. Select your unzipped **`GrabmOJi`** folder *(if you see another `GrabmOJi` folder inside it, pick the one that contains `manifest.json`)*.
-5. Click the **puzzle piece icon** at the top-right of your browser and click the **pin** next to **GrabmOJi** so you can always see it.
+1. Open a new tab and go to `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`).
+2. Turn on **Developer mode** (top right; in Edge it's on the left).
+3. Click **Load unpacked** and choose your Tako folder (the one with `manifest.json` inside).
+4. Click the **puzzle piece** at the top right and **pin** Tako, so its octopus icon is always there.
 
 ---
 
-## How to use it
+## Using Tako
 
-1. Open any page with a video (YouTube, etc.).
-2. Click the **GrabmOJi** icon in your toolbar (or press **`Alt + Shift + D`**).
-3. Click **Download**. Your video is saved in your **Downloads** folder!
-
----
-
-## Want to move the GrabmOJi folder later?
-
-If you unzipped GrabmOJi into your **Downloads** folder, set everything up, and now want to move it somewhere safer (like **Documents**), do these 3 steps:
-
-1. **Move the folder** from `Downloads` to the new place (for example, `Documents\GrabmOJi`).
-2. **Re-run the setup script** from the new location:
-   - Open **Windows PowerShell** (Windows key → type `PowerShell`).
-   - Type `cd ` (with a space), **drag and drop** the moved `GrabmOJi` folder into PowerShell, and press **Enter**.
-   - Paste this and press **Enter**:
-     ```powershell
-     powershell -ExecutionPolicy Bypass -File "native\install.ps1"
-     ```
-3. **Point your browser to the new folder:**
-   - Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
-   - Click **Remove** on the old GrabmOJi card.
-   - Click **Load unpacked** and pick the `GrabmOJi` folder in its **new** location.
-   - Pin the icon again if needed.
+1. Open a page with a video.
+2. Click the **octopus icon** (or press **Alt + Shift + D**).
+3. Click **Download**. The video goes to your **Downloads** folder.
 
 ---
 
-## Quick fixes if something goes wrong
+## Moving the Tako folder later
+
+1. Move the folder to its new place.
+2. Do **Step 3** again from the new place.
+3. In `chrome://extensions`, click **Remove** on Tako, then **Load unpacked** and pick the folder in its new place.
+
+---
+
+## Quick fixes
 
 | Problem | Fix |
 | --- | --- |
-| **"Helper not installed"** | Do **Step 3** again, then go to `chrome://extensions` and click the **↻** reload button on GrabmOJi. |
-| **No video found on a page** | Press **Play** on the video for 2–3 seconds, then open GrabmOJi again. Still nothing? Switch between **Scraper** and **yt-dlp** at the bottom of the GrabmOJi popup. |
-| **YouTube stops working** | Open GrabmOJi → click the **⚙️ Settings** gear → click **Update yt-dlp**. |
-| **Moved the GrabmOJi folder** | Follow **Want to move the GrabmOJi folder later?** right above (re-run `native\install.ps1` + **Remove** and **Load unpacked** from the new folder). |
+| "Helper not installed" | Do **Step 3** again, then click **↻** on Tako in `chrome://extensions` |
+| No video found | Play the video for a few seconds, then open Tako again. Still nothing? Switch between **Scraper** and **yt-dlp** at the bottom of the panel |
+| YouTube stops working | Open Tako → ⚙️ **Settings** → **Update yt-dlp** |

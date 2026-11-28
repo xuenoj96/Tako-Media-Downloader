@@ -1,6 +1,6 @@
-"""GrabmOJi HLS (.m3u8) parser, AES-128 decryptor, and resilient downloader.
+"""Tako HLS (.m3u8) parser, AES-128 decryptor, and resilient downloader.
 
-Python port of GrabmOJi's hls.js + offscreen.js:
+Python port of Tako's hls.js + offscreen.js:
 - Parses master & media playlists, separate audio tracks, #EXT-X-MAP (fMP4), #EXT-X-BYTERANGE.
 - Decrypts AES-128-CBC segments (including key rotation, explicit IV or media-sequence IV,
   and multi-KEY fallback lines where AES-128 sits alongside DRM alternatives).
@@ -701,7 +701,7 @@ async def download_hls(
     env: dict[str, str] | None = None,
     kill_tree_fn=None,
 ) -> Path:
-    """Full GrabmOJi HLS download: fetch, AES-128 decrypt, optional separate audio, and FFmpeg remux."""
+    """Full Tako HLS download: fetch, AES-128 decrypt, optional separate audio, and FFmpeg remux."""
     env = env or os.environ.copy()
     raw_video = tmpdir / "video.raw"
     raw_audio = tmpdir / "audio.raw" if audio_url else None

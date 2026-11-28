@@ -4,7 +4,7 @@
   "bot_token": "",
   "allowed_users": [],
 
-  "subfolder": "GrabmOJi Bot",
+  "subfolder": "Tako Bot",
   "keep_files": true,
   "parallel": 2,
   "concurrent_fragments": 4,

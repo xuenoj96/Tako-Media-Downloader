@@ -1,4 +1,4 @@
-GrabmOJi - a video downloader for Chrome (and Edge, Brave, Chromium, Vivaldi)
+Tako Media Downloader - download videos in Chrome (and Edge, Brave, Chromium, Vivaldi)
 ================================================================================
 
 WHAT IT DOES
@@ -22,7 +22,7 @@ USING IT
   Click the toolbar icon (or press Alt+Shift+D). Pick a format and quality in the grey box (with a
   size estimate), rename with the pencil, press Download. The arrow next to Download has: Save as,
   audio only, Download with yt-dlp, Download a section (From/To), Preview, Copy URL.
-  Right-click a video, a link or the page for "Download ... with GrabmOJi".
+  Right-click a video, a link or the page for "Download ... with Tako".
   Pages with several videos get a "Download all" button. At most 3 downloads run at once (Settings);
   the rest wait as "Queued".
 

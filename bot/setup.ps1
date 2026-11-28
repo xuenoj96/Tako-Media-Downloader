@@ -1,4 +1,4 @@
-# Sets up the GrabmOJi Telegram bot: a private Python environment with Telethon, and bot\config.json.
+# Sets up the Tako Telegram bot: a private Python environment with Telethon, and bot\config.json.
 # Run once (and again after updating Python):  powershell -ExecutionPolicy Bypass -File "bot\setup.ps1"
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot

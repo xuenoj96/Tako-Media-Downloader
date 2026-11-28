@@ -1,4 +1,4 @@
-"""GrabmOJi Telegram bot.
+"""Tako Media Downloader: Telegram bot.
 
 Send the bot a link from your phone: it reads the page with yt-dlp on this PC, offers the qualities as
 buttons, downloads the one you tap and sends the file back into the chat. Files of up to 2 GB work, because
@@ -67,7 +67,7 @@ def load_json(p: Path) -> dict:
 
 DEFAULTS = {
     "api_id": 0, "api_hash": "", "bot_token": "", "allowed_users": [],
-    "subfolder": "GrabmOJi Bot", "keep_files": True, "parallel": 2,
+    "subfolder": "Tako Bot", "keep_files": True, "parallel": 2,
     "concurrent_fragments": 4, "upload_connections": 8,
     "auto_split": True, "quick_quality": "",
     "subtitles": False, "subtitle_langs": "en.*", "embed_thumbnail": False, "sponsorblock": False,
@@ -84,7 +84,7 @@ def save_config() -> None:
 
 def safe_name(s: str, max_len: int = 60) -> str:
     s = re.sub(r'[\x00-\x1f\\/:*?"<>|]', "_", str(s)).strip(" .")[:max_len].strip(" .")
-    return s or "GrabmOJi Bot"
+    return s or "Tako Bot"
 
 
 if not NATIVE_PATH.exists():
@@ -1023,7 +1023,7 @@ async def open_link(chat, reply_to, url: str, section, playlist: bool = False, m
     if use_scraper:
         if ytdlp_err:
             try:
-                await msg.edit("🔎 Trying GrabmOJi scraper (HLS / AES-128)…")
+                await msg.edit("🔎 Trying Tako scraper (HLS / AES-128)…")
             except errors.RPCError:
                 pass
         media = await scraper.scrape_url(url, _cookies if _has_cookies else "", force_browser=force_scrape)
@@ -1076,7 +1076,7 @@ I download it on your PC and send the video back here, up to 2 GB (or auto-split
   https://youtu.be/… 1:30-2:45
 • Playlists: send the playlist link, or tap “Whole playlist”.
 • /settings configures Quick Mode, Auto-Split, Subtitles, SponsorBlock & more from your phone.
-• /scrape <link> forces GrabmOJi's browser scraper (for JS players / embedded streams).
+• /scrape <link> forces Tako's browser scraper (for JS players / embedded streams).
 • /status shows active jobs and free disk space.
 • /cancel cancels all active downloads.
 • /update updates yt-dlp (do this when YouTube suddenly fails).
@@ -1234,7 +1234,7 @@ def build_client() -> TelegramClient:
             spawn_bg(open_link(req.chat, req.msg_id, req.url, None, playlist=True, msg=msg))
             return
         if kind == "sc":
-            await ev.answer("Trying GrabmOJi scraper…")
+            await ev.answer("Trying Tako scraper…")
             msg = await ev.get_message()
             spawn_bg(open_link(req.chat, req.msg_id, req.url, req.section, msg=msg, force_scrape=True))
             return
@@ -1307,7 +1307,7 @@ async def main() -> None:
             commands=[
                 BotCommand("help", "Show how to use the bot"),
                 BotCommand("settings", "Configure Quick Mode, Auto-Split, Subtitles & more"),
-                BotCommand("scrape", "Force GrabmOJi browser scraper on a link"),
+                BotCommand("scrape", "Force Tako browser scraper on a link"),
                 BotCommand("status", "Show active downloads and disk space"),
                 BotCommand("cancel", "Cancel all active downloads"),
                 BotCommand("update", "Update yt-dlp"),
@@ -1317,7 +1317,7 @@ async def main() -> None:
         log.debug("Could not register bot commands: %s", e)
 
     me = await client.get_me()
-    log.info("GrabmOJi bot is running as @%s. Files go to %s", me.username, OUT)
+    log.info("Tako bot is running as @%s. Files go to %s", me.username, OUT)
     log.info(
         "Parallel downloads: %d | Fragments: %d | Upload connections: %d",
         PARALLEL, CONCURRENT_FRAGMENTS, UPLOAD_CONNECTIONS,

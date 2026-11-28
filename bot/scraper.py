@@ -1,4 +1,4 @@
-"""GrabmOJi page & network scraper for the Telegram bot.
+"""Tako page & network scraper for the Telegram bot.
 
 When yt-dlp doesn't support a site (or when a direct .m3u8 / video URL is sent),
 this module finds playable HLS (.m3u8, including AES-128 encrypted) and direct

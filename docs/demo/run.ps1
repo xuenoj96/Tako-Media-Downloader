@@ -1,7 +1,7 @@
-# Rebuilds the README's GIFs and walkthrough video (docs\media) by driving GrabmOJi in a
+# Rebuilds the README's GIFs and walkthrough video (docs\media) by driving Tako in a
 # throwaway, invisible Brave profile on a local demo page. Your own browser profile is not touched.
 #
-# Needs: Brave, and the GrabmOJi helper installed (native\install.ps1), which provides Deno and FFmpeg.
+# Needs: Brave, and the Tako helper installed (native\install.ps1), which provides Deno and FFmpeg.
 # Run from a normal PowerShell window:   powershell -ExecutionPolicy Bypass -File docs\demo\run.ps1
 # Record only some scenes:                ... -File docs\demo\run.ps1 01-download 03-download-all
 $ErrorActionPreference = 'Stop'
@@ -55,5 +55,5 @@ try {
 # 3. Into the README's media folder.
 New-Item -ItemType Directory -Force "$repo\docs\media" | Out-Null
 Copy-Item "$demo\out\*.gif" "$repo\docs\media\" -Force
-if (-not $args.Count -and (Test-Path "$demo\out\grabmoji-walkthrough.mp4")) { Copy-Item "$demo\out\grabmoji-walkthrough.mp4" "$repo\docs\media\" -Force }
+if (-not $args.Count -and (Test-Path "$demo\out\tako-walkthrough.mp4")) { Copy-Item "$demo\out\tako-walkthrough.mp4" "$repo\docs\media\" -Force }
 Write-Host "Done: docs\media updated. Look at the GIFs before committing."

@@ -1184,8 +1184,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 // ---------- right-click menu ----------
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'mg-media', title: 'Download this video with GrabmOJi', contexts: ['video', 'audio'] });
-    chrome.contextMenus.create({ id: 'mg-link', title: 'Download linked video with GrabmOJi', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'mg-media', title: 'Download this video with Tako', contexts: ['video', 'audio'] });
+    chrome.contextMenus.create({ id: 'mg-link', title: 'Download linked video with Tako', contexts: ['link'] });
     chrome.contextMenus.create({ id: 'mg-page', title: 'Download this page’s video with yt-dlp', contexts: ['page'] });
   });
 });
