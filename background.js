@@ -33,7 +33,8 @@ const DEFAULTS = {
   subfolder: '',        // save inside this folder of Downloads
   playlists: true,      // offer whole playlists on YouTube playlist pages
   maxActive: 3,         // downloads at the same time; the rest wait in a queue
-  saveHistory: true,    // keep a list of finished downloads in History
+  saveHistory: true,    // false = never save download history
+  showOtherTabDownloads: true, // show active downloads from other tabs in the panel
 };
 const prefs = { settings: { ...DEFAULTS }, siteModes: {} };
 const prefsReady = chrome.storage.local.get(['settings', 'siteModes']).then(r => {
@@ -42,7 +43,14 @@ const prefsReady = chrome.storage.local.get(['settings', 'siteModes']).then(r =>
 }).catch(() => {});
 chrome.storage.onChanged.addListener((c, area) => {
   if (area !== 'local') return;
-  if (c.settings) { prefs.settings = { ...DEFAULTS, ...c.settings.newValue }; pump(); }
+  if (c.settings) {
+    const prevSaveHistory = prefs.settings.saveHistory;
+    prefs.settings = { ...DEFAULTS, ...c.settings.newValue };
+    if (prevSaveHistory !== false && prefs.settings.saveHistory === false) {
+      historyChain = historyChain.then(() => chrome.storage.local.set({ history: [] })).catch(() => {});
+    }
+    pump();
+  }
   if (c.siteModes) prefs.siteModes = c.siteModes.newValue || {};
 });
 
@@ -66,9 +74,16 @@ function ytdlpPage(url) {
   try {
     const u = new URL(url);
     const host = u.hostname.replace(/^(www|m|music)\./, '');
-    if (host === 'youtube.com' && u.pathname === '/watch' && u.searchParams.get('v')) return `https://www.youtube.com/watch?v=${u.searchParams.get('v')}`;
-    if (host === 'youtube.com' && /^\/(shorts|live)\/[\w-]+/.test(u.pathname)) return u.origin + u.pathname;
-    if (host === 'youtu.be' && u.pathname.length > 1) return `https://www.youtube.com/watch?v=${u.pathname.slice(1)}`;
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (u.pathname === '/watch' && u.searchParams.get('v')) return `https://www.youtube.com/watch?v=${u.searchParams.get('v')}`;
+      const embed = u.pathname.match(/^\/embed\/([\w-]+)/);
+      if (embed) return `https://www.youtube.com/watch?v=${embed[1]}`;
+      if (/^\/(shorts|live)\/[\w-]+/.test(u.pathname)) return `https://www.youtube.com${u.pathname}`;
+    }
+    if (host === 'youtu.be') {
+      const id = u.pathname.slice(1).split('/')[0];
+      if (id) return `https://www.youtube.com/watch?v=${id}`;
+    }
     if (host === 'vimeo.com' && /^\/\d+/.test(u.pathname)) return u.origin + u.pathname;
   } catch { /* not a URL */ }
   return null;
@@ -244,8 +259,8 @@ async function newRuleId() {
   return nextRule++;
 }
 
-function ruleSpec(id, pageUrl, hosts, priority) {
-  const condition = { initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] };
+function ruleSpec(id, pageUrl, hosts, priority, resourceTypes = ['xmlhttprequest']) {
+  const condition = { initiatorDomains: [chrome.runtime.id], resourceTypes };
   if (hosts?.length) condition.requestDomains = [...new Set(hosts)];
   return {
     id, priority,
@@ -258,6 +273,20 @@ function ruleSpec(id, pageUrl, hosts, priority) {
     },
     condition,
   };
+}
+
+let previewRuleId = null;
+async function setPreviewRule(pageUrl, mediaUrl) {
+  if (previewRuleId) { await dropRule(previewRuleId); previewRuleId = null; }
+  if (!/^https?:/.test(pageUrl || '') || !/^https?:/.test(mediaUrl || '')) return;
+  let host = '';
+  try { host = new URL(mediaUrl).hostname; } catch { return; }
+  if (!host) return;
+  const id = await newRuleId();
+  const ok = await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [id], addRules: [ruleSpec(id, pageUrl, [host], 1, ['media'])],
+  }).then(() => true, () => false);
+  if (ok) previewRuleId = id;
 }
 
 // priority 2 for downloads, 1 for quick look-ups, so a running download's headers win.
@@ -414,9 +443,12 @@ const FRAGMENT_PATH = /(^|[/_.-])(seg|segment|frag|fragment|chunk)[-_]?\d+[^/]*$
 const RANGE_PARAMS = ['range', 'bytestart', 'byteend', 'bytes'];
 // Content types servers use when they don't say what it is.
 const GENERIC_TYPE = /^(application\/(octet-stream|binary|force-download)|binary\/octet-stream|text\/plain|)$/;
+// Content types that are never downloadable media, even if the URL ends in .mp4 / .m3u8.
+const NON_MEDIA_TYPE = /^(text\/(html|css|javascript)|application\/(json|javascript|xhtml\+xml)|image\/)/;
 
 function classify(url, ctype) {
   const ct = ctype.toLowerCase().split(';')[0].trim();
+  if (ct && NON_MEDIA_TYPE.test(ct)) return null;
   let u;
   try { u = new URL(url); } catch { return null; }
   const path = u.pathname;
@@ -636,7 +668,9 @@ const ended = job => job.last.state === 'done' || job.last.state === 'error';
 function emit(job, patch) {
   if (ended(job)) return;  // already finished; late or duplicate messages change nothing
   job.last = { ...job.last, ...patch };
-  chrome.runtime.sendMessage({ type: 'job', jobId: job.id, itemId: job.itemId, ...job.last }).catch(() => {}); // panel may be closed
+  chrome.runtime.sendMessage({
+    type: 'job', jobId: job.id, itemId: job.itemId, tabId: job.tabId, title: job.title, url: job.url, ...job.last,
+  }).catch(() => {}); // panel may be closed
   if (ended(job)) {
     job.rules.splice(0).forEach(dropRule);
     if (job.last.state === 'done') addHistory(job, job.last);
@@ -700,6 +734,23 @@ function jobFor(msg) {
 
 // ---------- the offscreen page ----------
 let offscreenCreating = null;
+let offscreenStarting = 0;
+let offscreenIdleTimer = null;
+
+function scheduleOffscreenClose() {
+  clearTimeout(offscreenIdleTimer);
+  offscreenIdleTimer = setTimeout(async () => {
+    offscreenIdleTimer = null;
+    if (offscreenCreating || offscreenStarting > 0) return;
+    const open = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).catch(() => []);
+    if (!open.length) return;
+    const st = await sendToOffscreen({ type: 'status' }).catch(() => null);
+    if (st && !st.jobs?.length && !st.blobs && !offscreenCreating && offscreenStarting === 0) {
+      await chrome.offscreen.closeDocument().catch(() => {});
+    }
+  }, 30_000);
+}
+
 async function ensureOffscreen() {
   const open = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).catch(() => []);
   if (open.length) return;
@@ -713,16 +764,25 @@ async function ensureOffscreen() {
 // Messages to the offscreen page. A start message is retried until the page answers (a page that was just
 // created may not be listening yet).
 async function sendToOffscreen(msg, { start = false } = {}) {
-  if (start) await ensureOffscreen();
-  for (let i = 0; i < (start ? 25 : 1); i++) {
-    const r = await chrome.runtime.sendMessage({ target: 'offscreen', ...msg }).catch(() => undefined);
-    if (r !== undefined) return r;
-    if (start) await new Promise(res => setTimeout(res, 200));
+  if (start) {
+    clearTimeout(offscreenIdleTimer);
+    offscreenIdleTimer = null;
+    offscreenStarting++;
   }
-  if (start) throw new Error('The download helper page didn’t start — please try again');
-  return undefined;
+  try {
+    if (start) await ensureOffscreen();
+    for (let i = 0; i < (start ? 25 : 1); i++) {
+      const r = await chrome.runtime.sendMessage({ target: 'offscreen', ...msg }).catch(() => undefined);
+      if (r !== undefined) return r;
+      if (start) await new Promise(res => setTimeout(res, 200));
+    }
+    if (start) throw new Error('The download helper page didn’t start — please try again');
+    return undefined;
+  } finally {
+    if (start) offscreenStarting--;
+  }
 }
-const revokeBlob = blobUrl => sendToOffscreen({ type: 'revoke', blobUrl });
+const revokeBlob = blobUrl => sendToOffscreen({ type: 'revoke', blobUrl }).finally(scheduleOffscreenClose);
 
 // ---------- Chrome's own downloader ----------
 // Your cookies apply, any size. Network drops are resumed (up to 6 times, waiting longer each time).
@@ -739,29 +799,15 @@ async function chromeDownload(url, filename, saveAs) {
   }
 }
 
-async function runBrowserDownload(job, url, filename, saveAs, fallback) {
-  const isBlob = url.startsWith('blob:');
-  let id;
-  try {
-    id = await chromeDownload(url, subfolderPath() + filename, saveAs); // the Settings subfolder is added here, once
-  } catch (e) {
-    if (isBlob) revokeBlob(url);
-    throw e;
-  }
-  // Remembered so a restarted worker can still finish the bookkeeping (see downloads.onChanged below).
-  await chrome.storage.session.set({ [`dl:${id}`]: {
-    jobId: job.id, itemId: job.itemId, tabId: job.tabId, title: job.title, url: job.url, blobUrl: isBlob ? url : null,
-    remux: !!job.afterSave, warning: job.warning || '',
-  } }).catch(() => {});
+function watchBrowserDownload(job, id, isBlob, blobUrl, fallback) {
   job.cancel = () => chrome.downloads.cancel(id).catch(() => {});
-  emit(job, { state: 'running', text: 'Downloading…', percent: 0 });
 
   let resumes = 0, resumeAt = 0, busy = false, over = false;
   const finish = () => {
     over = true;
     clearInterval(poll);
     chrome.storage.session.remove(`dl:${id}`).catch(() => {});
-    if (isBlob) revokeBlob(url);
+    if (isBlob && blobUrl) revokeBlob(blobUrl);
   };
   const poll = setInterval(async () => {
     if (busy || over) return;
@@ -797,6 +843,24 @@ async function runBrowserDownload(job, url, filename, saveAs, fallback) {
   }, 700);
 }
 
+async function runBrowserDownload(job, url, filename, saveAs, fallback) {
+  const isBlob = url.startsWith('blob:');
+  let id;
+  try {
+    id = await chromeDownload(url, subfolderPath() + filename, saveAs); // the Settings subfolder is added here, once
+  } catch (e) {
+    if (isBlob) revokeBlob(url);
+    throw e;
+  }
+  // Remembered so a restarted worker can still finish the bookkeeping (see downloads.onChanged and queueReady below).
+  await chrome.storage.session.set({ [`dl:${id}`]: {
+    jobId: job.id, itemId: job.itemId, tabId: job.tabId, title: job.title, url: job.url, blobUrl: isBlob ? url : null,
+    remux: !!job.afterSave, warning: job.warning || '',
+  } }).catch(() => {});
+  emit(job, { state: 'running', text: 'Downloading…', percent: 0 });
+  watchBrowserDownload(job, id, isBlob, isBlob ? url : null, fallback);
+}
+
 // Downloads that finish while no live job watches them (the worker was restarted meanwhile).
 chrome.downloads.onChanged.addListener(async delta => {
   const state = delta.state?.current;
@@ -820,12 +884,17 @@ chrome.downloads.onChanged.addListener(async delta => {
       return remuxTs(job, d, delta.id);
     }
     addHistory({ title: rec.title, url: rec.url }, { file: d?.filename, downloadId: delta.id });
-    chrome.runtime.sendMessage({ type: 'job', jobId: rec.jobId, itemId: rec.itemId, state: 'done', percent: 100, file: d?.filename, downloadId: delta.id, warning: rec.warning || '' }).catch(() => {});
+    chrome.runtime.sendMessage({
+      type: 'job', jobId: rec.jobId, itemId: rec.itemId, tabId: rec.tabId, title: rec.title, url: rec.url,
+      state: 'done', percent: 100, file: d?.filename, downloadId: delta.id, warning: rec.warning || '',
+    }).catch(() => {});
   } else {
     // Interrupted with nobody left to resume it: say so, or an open panel keeps showing "Downloading…".
     const error = delta.error?.current;
-    chrome.runtime.sendMessage({ type: 'job', jobId: rec.jobId, itemId: rec.itemId, state: 'error',
-      text: error === 'USER_CANCELED' ? 'Cancelled' : `Failed (${error || 'interrupted'})` }).catch(() => {});
+    chrome.runtime.sendMessage({
+      type: 'job', jobId: rec.jobId, itemId: rec.itemId, tabId: rec.tabId, title: rec.title, url: rec.url,
+      state: 'error', text: error === 'USER_CANCELED' ? 'Cancelled' : `Failed (${error || 'interrupted'})`,
+    }).catch(() => {});
   }
 });
 
@@ -979,9 +1048,20 @@ const queueReady = (async () => {
     const all = await chrome.storage.session.get(null).catch(() => ({}));
     for (const [k, rec] of Object.entries(all)) {
       if (!k.startsWith('dl:') || !rec?.jobId || jobs.has(rec.jobId)) continue;
-      const [d] = await chrome.downloads.search({ id: Number(k.slice(3)) }).catch(() => []);
-      if (d?.state === 'in_progress') orphans.add(rec.jobId); // finished ones are handled by downloads.onChanged
-      else if (!d || d.state === 'interrupted') {
+      const dlId = Number(k.slice(3));
+      const [d] = await chrome.downloads.search({ id: dlId }).catch(() => []);
+      if (d?.state === 'in_progress') {
+        // Rehydrate into a live job so progress, Cancel, auto-resume and post-save remux keep working.
+        const pct = d.totalBytes > 0 ? (d.bytesReceived / d.totalBytes) * 100 : 0;
+        const job = {
+          id: rec.jobId, itemId: rec.itemId, tabId: rec.tabId, title: rec.title, url: rec.url, pageUrl: '',
+          saveAs: false, last: { state: 'running', percent: pct, text: d.totalBytes > 0 ? '' : `${(d.bytesReceived / 1e6).toFixed(1)} MB` },
+          rules: [], warning: rec.warning || '', cancel: () => {},
+        };
+        if (rec.remux) job.afterSave = (dl, id) => remuxTs(job, dl, id);
+        jobs.set(job.id, job);
+        watchBrowserDownload(job, dlId, !!rec.blobUrl, rec.blobUrl || null, null);
+      } else if (!d || d.state === 'interrupted') {
         chrome.storage.session.remove(k).catch(() => {});
         if (rec.blobUrl) revokeBlob(rec.blobUrl);
       }
@@ -989,6 +1069,7 @@ const queueReady = (async () => {
     if (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).then(c => c.length, () => 0)) {
       const st = await sendToOffscreen({ type: 'status' }).catch(() => null);
       for (const id of st?.jobs || []) if (!jobs.has(id)) orphans.add(id);
+      if (st && !st.jobs?.length && !st.blobs) scheduleOffscreenClose();
     }
     for (const spec of all.queue || []) {
       if (!spec?.item || jobs.has(spec.jobId)) continue;
@@ -1127,7 +1208,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       reply(true);
       return;
     case 'jobs':
-      return respond(queueReady.then(() => [...jobs.values()].map(j => ({ jobId: j.id, itemId: j.itemId, ...j.last }))));
+      return respond(queueReady.then(() => [...jobs.values()].map(j => ({
+        jobId: j.id, itemId: j.itemId, tabId: j.tabId, title: j.title, url: j.url, ...j.last,
+      }))));
+    case 'previewRule':
+      return respond(setPreviewRule(msg.pageUrl, msg.url).then(() => true));
     case 'reveal':
       return respond(nativeOnce({ action: 'reveal', path: msg.path }));
 
@@ -1164,6 +1249,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       return;
     }
     case 'job-error': {
+      scheduleOffscreenClose();
       const job = jobFor(msg);
       if (!job || ended(job)) return;
       job.rules.splice(0).forEach(dropRule);
@@ -1209,7 +1295,6 @@ async function contextDownload(info, tab) {
   const startFor = async item => {
     if (!item) return;
     await startDownload({ tabId: tab.id, itemId: item.id, choice: defaultChoiceFor(item), name: item.title, saveAs: prefs.settings.saveAs });
-    chrome.action.openPopup?.().catch(() => {}); // show the progress where possible
   };
   const viaYtdlp = async url => {
     const target = ytdlpTarget(url);
@@ -1217,7 +1302,6 @@ async function contextDownload(info, tab) {
     await addYtdlpItem(tab.id, target, url === tab.url ? tab.title : '', { wait: true });
     const item = (await getTab(tab.id)).items.find(i => i.kind === 'ytdlp' && i.url === target);
     if (item?.infoState === 'ready') await startFor(item);
-    else chrome.action.openPopup?.().catch(() => {}); // let the panel show why yt-dlp couldn't read it
   };
   if (info.menuItemId === 'mg-page') return viaYtdlp(tab.url);
 
@@ -1226,14 +1310,21 @@ async function contextDownload(info, tab) {
   const url = wholeFileUrl(src);
   const existing = (await getTab(tab.id)).items.find(i => i.url === url);
   if (existing) return startFor(existing);
-  const probe = await withHeaders(tab.url, [new URL(url).hostname], () => probeUrl(url));
+  let targetHost = '', pageHost = '';
+  try { targetHost = new URL(url).hostname; pageHost = new URL(tab.url).hostname; } catch { /* ignore */ }
+  if (info.menuItemId === 'mg-link' && isPrivateHost(targetHost) && !isPrivateHost(pageHost)) return viaYtdlp(url);
+  const probe = await withHeaders(tab.url, [targetHost], () => probeUrl(url));
   let kind = classify(url, probe?.ctype || '');
   if (!kind && info.menuItemId === 'mg-media') kind = 'file';
   if (!kind || (probe && /^text\/html/i.test(probe.ctype))) return viaYtdlp(url);   // a link to a page: yt-dlp
-  await addMedia(tab.id, { url, ctype: probe?.ctype || '', total: 0, kind, extra: { from: 'page' } });
+  await addMedia(tab.id, { url, ctype: probe?.ctype || '', total: probe?.size || 0, kind, extra: { from: 'page' } });
   return startFor((await getTab(tab.id)).items.find(i => i.url === url));
 }
-chrome.contextMenus.onClicked.addListener((info, tab) => { contextDownload(info, tab).catch(() => {}); });
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  // Open the popup synchronously inside the user gesture so progress or errors appear right away.
+  chrome.action.openPopup?.().catch(() => {});
+  contextDownload(info, tab).catch(() => {});
+});
 
 // Open the side panel from the panel's footer button; clicking the toolbar icon still opens the popup.
 chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});

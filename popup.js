@@ -51,7 +51,11 @@ const favicon = url => `/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
 let tab = null;
 let items = [];
 let pageThumb = '';                 // og:image / poster of the page, for entries without their own thumbnail
-let settings = { saveAs: false, container: 'mp4', height: 1080, otherMode: 'scraper', ytdlpCookies: true, ytCookies: false, subs: false, subLangs: 'en.*', thumbnail: true, sponsorblock: false, remuxTs: true, subfolder: '', playlists: true, maxActive: 3, saveHistory: true };
+let settings = {
+  saveAs: false, container: 'mp4', height: 1080, otherMode: 'scraper', ytdlpCookies: true, ytCookies: false,
+  subs: false, subLangs: 'en.*', thumbnail: true, sponsorblock: false, remuxTs: true, subfolder: '',
+  playlists: true, maxActive: 3, saveHistory: true, showOtherTabDownloads: true,
+};
 let mode = 'scraper';               // 'scraper' | 'ytdlp' for the current site
 let locked = false;                 // YouTube: always yt-dlp
 const ui = new Map();               // itemId -> {name, choice, editing}
@@ -108,6 +112,9 @@ function defaultChoice(choices) {
 const TAGS = { ytdlp: 'YT-DLP', hls: 'HLS', dash: 'DASH', file: 'FILE' };
 const tagFor = item => (item.playlist ? 'PLAYLIST' : TAGS[item.kind]);
 const isBusy = job => job && ['starting', 'running', 'queued'].includes(job.state);
+const isAudioFile = item => /^(mp3|m4a|aac|ogg|oga|opus|flac|wav|weba)$/i.test(item.ext || '') || /^audio\//i.test(item.ctype || '');
+const choiceIndexFor = (st, choices) => (st.userPicked && st.choice != null && st.choice < choices.length)
+  ? st.choice : Math.max(0, defaultChoice(choices));
 
 // ---------- rendering ----------
 // The mode decides what comes first: Scraper lists what was found in the page and its traffic, yt-dlp lists the
@@ -120,7 +127,7 @@ function render() {
   listEl.replaceChildren();
   const shown = primary(), more = secondary();
   if (!shown.length && !more.length) {
-    const empty = el('div', { className: 'empty-state' }, icon('play'));
+    const empty = el('div', { className: 'empty-state' }, el('img', { className: 'empty-logo', src: 'icons/icon48.png', alt: '' }));
     if (mode === 'ytdlp') {
       empty.append(el('div', { textContent: locked ? 'Open a YouTube video to download it.' : 'Nothing for yt-dlp on this page.' }),
         el('div', { className: 'empty-actions' },
@@ -151,6 +158,24 @@ function render() {
     listEl.append(el('div', { className: 'section-head', textContent: mode === 'ytdlp' ? 'Also found on this page' : 'From yt-dlp' }));
     for (const item of more) listEl.append(card(item));
   }
+  if (settings.showOtherTabDownloads !== false) {
+    const currentIds = new Set(items.map(i => i.id));
+    const otherJobs = [...jobsByItem.values()].filter(j => !currentIds.has(j.itemId) && isBusy(j));
+    if (otherJobs.length) {
+      listEl.append(el('div', { className: 'section-head', textContent: 'Active downloads (other tabs)' }));
+      for (const j of otherJobs) listEl.append(otherJobCard(j));
+    }
+  }
+}
+
+function otherJobCard(job) {
+  const prog = el('div', { className: 'prog', hidden: true });
+  const node = el('div', { className: 'other-job' },
+    el('div', { className: 'other-title', textContent: job.title || job.url || 'Download', title: job.title || job.url || '' }),
+    prog);
+  node.dataset.id = job.itemId;
+  paintJob(node, job.itemId);
+  return node;
 }
 
 function paintMode() {
@@ -166,13 +191,13 @@ function paintMode() {
 function card(item) {
   const st = uiFor(item.id);
   const choices = choicesFor(item);
-  if (st.choice == null || st.choice >= choices.length) st.choice = Math.max(0, defaultChoice(choices));
-  const choice = choices[st.choice];
+  const choiceIdx = choiceIndexFor(st, choices);
+  const choice = choices[choiceIdx];
   const name = st.name ?? item.title;
 
   // thumbnail: only web or inline images, shown as an <img>; if it fails to load, the plain icon takes its place
   const thumbUrl = [item.thumbnail, pageThumb].find(u => /^(https?:|data:image\/)/i.test(u || '')) || '';
-  const fallbackIcon = () => icon(item.ext && /mp3|m4a|aac|ogg|oga|opus|flac|wav/.test(item.ext) ? 'music' : 'play');
+  const fallbackIcon = () => icon(isAudioFile(item) ? 'music' : 'play');
   const thumb = el('div', { className: 'thumb' + (thumbUrl ? '' : ' empty') });
   if (thumbUrl) {
     const img = el('img', { className: 'thumb-img', src: thumbUrl, alt: '', referrerPolicy: 'no-referrer' });
@@ -222,8 +247,8 @@ function card(item) {
 
   // actions
   const select = el('select', { title: 'Format and quality' });
-  choices.forEach((c, i) => select.append(el('option', { value: i, textContent: c.label, selected: i === st.choice })));
-  select.onchange = () => { st.choice = Number(select.value); render(); };
+  choices.forEach((c, i) => select.append(el('option', { value: i, textContent: c.label, selected: i === choiceIdx })));
+  select.onchange = () => { st.choice = Number(select.value); st.userPicked = true; render(); };
 
   const job = jobsByItem.get(item.id);
   const busy = isBusy(job);
@@ -260,7 +285,10 @@ function card(item) {
 
   // Quick look before downloading (plain files only; the browser can't play HLS/DASH by itself).
   const preview = st.preview && item.kind === 'file'
-    ? el('video', { className: 'preview', src: item.url, controls: true, muted: true, autoplay: true, preload: 'metadata' }) : null;
+    ? (isAudioFile(item)
+      ? el('audio', { className: 'preview preview-audio', src: item.url, controls: true, autoplay: true, preload: 'metadata' })
+      : el('video', { className: 'preview', src: item.url, controls: true, muted: true, autoplay: true, preload: 'metadata' }))
+    : null;
 
   const prog = el('div', { className: 'prog', hidden: true });
   const node = el('div', { className: 'card' + (preview ? ' with-preview' : '') }, thumb,
@@ -284,9 +312,11 @@ function paintJob(node, itemId) {
     prog.append(el('span', { className: 'txt', textContent: job.text, title: job.text }));
     if (OUTDATED.test(job.text || '')) prog.append(updateLink());
   } else {
-    const bar = el('div', { className: 'bar' }, el('i'));
+    const indet = job.state === 'starting' || (job.state === 'running' && (!job.percent || job.percent >= 100));
+    const bar = el('div', { className: 'bar' + (indet ? ' indet' : '') }, el('i'));
     bar.firstChild.style.width = `${Math.max(2, Math.min(100, job.percent || 0))}%`;
-    const text = [job.percent ? `${job.percent.toFixed(0)}%` : '', job.text].filter(Boolean).join(' · ');
+    const pct = job.percent && job.percent < 100 ? `${job.percent.toFixed(0)}%` : '';
+    const text = [pct, job.text].filter(Boolean).join(' · ') || (job.percent ? `${job.percent.toFixed(0)}%` : '');
     prog.append(bar,
       el('span', { className: 'txt', textContent: text, title: text }), // hover shows the whole note when it's cut off
       el('button', { className: 'cancel', title: 'Cancel', onclick: () => send({ type: 'cancel', jobId: job.jobId }) }, icon('close')));
@@ -317,21 +347,21 @@ function updateLink() {
 async function startDownload(item, overrides = {}) {
   const st = uiFor(item.id);
   const choices = choicesFor(item);
-  const choice = overrides.choice || choices[st.choice] || choices[0];
-  jobsByItem.set(item.id, { state: 'starting', text: 'Starting…', percent: 0 });
+  const choice = overrides.choice || choices[choiceIndexFor(st, choices)] || choices[0];
+  jobsByItem.set(item.id, { itemId: item.id, tabId: tab?.id, title: st.name ?? item.title, url: item.url, state: 'starting', text: 'Starting…', percent: 0 });
   refreshCard(item.id);
   const res = await send({
     type: 'download', tabId: tab.id, itemId: item.id, choice: choice.value,
     name: overrides.section ? `${st.name ?? item.title} (${[overrides.section.start, overrides.section.end].join('-').replace(/:/g, '.')})` : (st.name ?? item.title),
     saveAs: overrides.saveAs ?? settings.saveAs, engine: overrides.engine, section: overrides.section,
   });
-  if (res?.error) jobsByItem.set(item.id, { state: 'error', text: res.error });
+  if (res?.error) jobsByItem.set(item.id, { ...jobsByItem.get(item.id), state: 'error', text: res.error });
   else jobsByItem.set(item.id, { ...jobsByItem.get(item.id), jobId: res.jobId });
   refreshCard(item.id);
 }
 
 function refreshCard(itemId) {
-  const node = listEl.querySelector(`.card[data-id="${CSS.escape(itemId)}"]`);
+  const node = listEl.querySelector(`[data-id="${CSS.escape(itemId)}"]`);
   if (node) paintJob(node, itemId);
 }
 
@@ -351,7 +381,11 @@ function openMenu(anchor, entries) {
 }
 function closeMenu() { menuEl.hidden = true; }
 document.addEventListener('mousedown', e => { if (!menuEl.contains(e.target)) closeMenu(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menuEl.hidden) { e.preventDefault(); closeMenu(); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!menuEl.hidden) { e.preventDefault(); closeMenu(); return; }
+  if (!viewEl.hidden && !document.activeElement?.matches('input, select')) { e.preventDefault(); hideView(); }
+});
 
 let toastTimer = null;
 function showToast(text) {
@@ -379,7 +413,13 @@ function openItemMenu(e, item) {
     if (!item.live && !item.playlist) entries.push(['clock', 'Download a section…', () => { uiFor(item.id).clipping = true; render(); }]);
   }
   if (item.kind === 'file') {
-    entries.push(['play', uiFor(item.id).preview ? 'Hide preview' : 'Preview', () => { const s = uiFor(item.id); s.preview = !s.preview; render(); }]);
+    entries.push(['play', uiFor(item.id).preview ? 'Hide preview' : 'Preview', async () => {
+      const s = uiFor(item.id);
+      s.preview = !s.preview;
+      if (s.preview) await send({ type: 'previewRule', pageUrl: item.pageUrl, url: item.url }).catch(() => {});
+      else if (![...ui.values()].some(x => x.preview)) send({ type: 'previewRule', pageUrl: '', url: '' }).catch(() => {});
+      render();
+    }]);
   }
   entries.push(['link', 'Copy URL', () => navigator.clipboard.writeText(item.url).then(() => showToast('URL copied'), () => showToast('Couldn’t copy URL'))]);
   entries.push(['pencil', 'Rename', () => { uiFor(item.id).editing = true; render(); }]);
@@ -426,16 +466,23 @@ async function openPasteBar() {
 }
 
 // ---------- views: settings / history / help ----------
+let activeView = null; // 'settings' | 'history' | 'help' | null
+const VIEW_BTNS = { settings: 'btnSettings', history: 'btnHistory', help: 'btnHelp' };
+function paintViewBtns() {
+  for (const [k, id] of Object.entries(VIEW_BTNS)) $(id).classList.toggle('on', activeView === k);
+}
 function showView(title, ...content) {
   closePasteBar();
   listEl.hidden = true;
   viewEl.hidden = false;
   viewEl.replaceChildren(el('div', { className: 'view-head' },
     el('button', { title: 'Back', onclick: hideView }, icon('back')), title), ...content.filter(c => c != null));
+  paintViewBtns();
 }
-function hideView() { viewEl.hidden = true; listEl.hidden = false; }
+function hideView() { activeView = null; viewEl.hidden = true; listEl.hidden = false; paintViewBtns(); }
 
 function settingsView() {
+  activeView = 'settings';
   const saveAs = el('input', { type: 'checkbox', checked: settings.saveAs });
   const container = el('select');
   for (const [v, l] of [['mp4', 'MP4'], ['webm', 'WEBM'], ['mp3', 'MP3 (audio)']]) container.append(el('option', { value: v, textContent: l, selected: settings.container === v }));
@@ -446,7 +493,8 @@ function settingsView() {
   const box = checked => el('input', { type: 'checkbox', checked: !!checked });
   const cookies = box(settings.ytdlpCookies), ytCookies = box(settings.ytCookies), subs = box(settings.subs),
     thumbnail = box(settings.thumbnail), remuxTs = box(settings.remuxTs), sponsorblock = box(settings.sponsorblock),
-    playlists = box(settings.playlists), saveHistory = box(settings.saveHistory !== false);
+    playlists = box(settings.playlists), neverSaveHistory = box(settings.saveHistory === false),
+    showOtherTabDownloads = box(settings.showOtherTabDownloads !== false);
   const subLangs = el('input', { className: 'text-in', value: settings.subLangs || 'en.*', placeholder: 'en.*', title: 'Languages, comma-separated (yt-dlp patterns), e.g. en.*,de,fr' });
   const subfolder = el('input', { className: 'text-in', value: settings.subfolder || '', placeholder: '(none)', title: 'A folder inside Downloads, e.g. Videos or Videos\\Courses' });
   const maxActive = el('select');
@@ -455,21 +503,26 @@ function settingsView() {
   sync();
   const save = async () => {
     sync();
+    const prevContainer = settings.container, prevHeight = settings.height;
     const langs = subLangs.value.replace(/\s+/g, '');
     subLangs.classList.toggle('bad', !!langs && !/^[A-Za-z0-9.*,_-]{1,100}$/.test(langs));
     settings = {
       ...settings, saveAs: saveAs.checked, container: container.value, height: Number(height.value), otherMode: otherMode.value,
       ytdlpCookies: cookies.checked, ytCookies: ytCookies.checked, subs: subs.checked, thumbnail: thumbnail.checked, remuxTs: remuxTs.checked,
       sponsorblock: sponsorblock.checked, playlists: playlists.checked, maxActive: Number(maxActive.value),
-      saveHistory: saveHistory.checked,
+      saveHistory: !neverSaveHistory.checked,
+      showOtherTabDownloads: showOtherTabDownloads.checked,
       subLangs: /^[A-Za-z0-9.*,_-]{1,100}$/.test(langs) ? langs : 'en.*',
       subfolder: subfolder.value.trim().replace(/^[\\/]+|[\\/]+$/g, ''),
     };
     await chrome.storage.local.set({ settings });
-    for (const s of ui.values()) delete s.choice; // re-pick defaults
+    if (neverSaveHistory.checked) await chrome.storage.local.set({ history: [] });
+    if (settings.container !== prevContainer || settings.height !== prevHeight) {
+      for (const s of ui.values()) { delete s.choice; delete s.userPicked; } // re-pick defaults
+    }
     render();
   };
-  for (const c of [saveAs, container, height, otherMode, cookies, ytCookies, subs, thumbnail, remuxTs, sponsorblock, playlists, saveHistory, maxActive, subLangs, subfolder]) c.onchange = save;
+  for (const c of [saveAs, container, height, otherMode, cookies, ytCookies, subs, thumbnail, remuxTs, sponsorblock, playlists, neverSaveHistory, showOtherTabDownloads, maxActive, subLangs, subfolder]) c.onchange = save;
   for (const c of [subLangs, subfolder]) c.oninput = save;
   const forget = el('button', { className: 'link', textContent: 'Forget per-site choices', onclick: async () => {
     await chrome.storage.local.set({ siteModes: {} });
@@ -512,7 +565,8 @@ function settingsView() {
       el('label', { className: 'field' }, 'Downloads at the same time (the rest wait)', maxActive),
       el('label', { className: 'field' }, 'Ask where to save (Scraper downloads)', saveAs),
       el('label', { className: 'field' }, 'Turn .ts stream downloads into .mp4 (needs the helper)', remuxTs),
-      el('label', { className: 'field' }, 'Remember download history', saveHistory)),
+      el('label', { className: 'field' }, 'Show active downloads from other tabs', showOtherTabDownloads),
+      el('label', { className: 'field' }, 'Never save download history', neverSaveHistory)),
     el('div', { className: 'panel' },
       el('label', { className: 'field' }, 'Mode for sites other than YouTube', otherMode),
       forget),
@@ -539,13 +593,19 @@ function shortFile(path) {
 }
 
 async function historyView() {
+  activeView = 'history';
   const { history = [] } = await chrome.storage.local.get('history');
-  const removeAt = async idx => {
-    const next = history.filter((_, i) => i !== idx);
-    await chrome.storage.local.set({ history: next });
+  if (activeView !== 'history') return;
+  const removeEntry = async entry => {
+    const { history: latest = [] } = await chrome.storage.local.get('history');
+    const idx = latest.findIndex(h => h.time === entry.time && h.url === entry.url && h.file === entry.file);
+    if (idx >= 0) {
+      latest.splice(idx, 1);
+      await chrome.storage.local.set({ history: latest });
+    }
     historyView();
   };
-  const rows = history.map((h, idx) => {
+  const rows = history.map(h => {
     const fileLabel = shortFile(h.file);
     const sub = [new Date(h.time).toLocaleString(), fileLabel].filter(Boolean).join(' · ');
     return el('div', { className: 'hist' },
@@ -555,25 +615,95 @@ async function historyView() {
       el('div', { className: 'hist-actions' },
         h.file || h.downloadId != null ? el('button', { className: 'link', textContent: 'Show', onclick: () => showFile(h) }) : null,
         h.url ? el('button', { className: 'link', textContent: 'Copy URL', onclick: () => navigator.clipboard.writeText(h.url).then(() => showToast('URL copied'), () => showToast('Couldn’t copy URL')) }) : null,
-        el('button', { className: 'del', title: 'Delete from history', onclick: () => removeAt(idx) }, icon('close'))));
+        el('button', { className: 'del', title: 'Delete from history', onclick: () => removeEntry(h) }, icon('close'))));
   });
-  const offNote = settings.saveHistory === false ? el('div', { className: 'note hist-off', textContent: 'History is turned off in Settings — new downloads won’t be saved.' }) : null;
+  const offNote = settings.saveHistory === false
+    ? el('div', { className: 'note hist-off' },
+      '“Never save download history” is enabled in ',
+      el('a', { textContent: 'Settings', onclick: settingsView }), '.')
+    : null;
   const clear = el('button', { className: 'link', textContent: 'Clear history', onclick: async () => { await chrome.storage.local.set({ history: [] }); historyView(); } });
-  showView('History', offNote, el('div', { className: 'panel' }, ...(rows.length ? rows : [el('div', { className: 'note', textContent: 'Nothing downloaded yet.' })])),
+  showView('History', offNote, el('div', { className: 'panel' }, ...(rows.length ? rows : [el('div', { className: 'note', textContent: settings.saveHistory === false ? 'Download history is turned off.' : 'Nothing downloaded yet.' })])),
     history.length ? clear : null);
 }
 
 function helpView() {
+  activeView = 'help';
   const p = (...kids) => el('p', {}, ...kids);
-  showView('Help', el('div', { className: 'panel help' },
-    p(el('b', { textContent: 'YouTube' }), ' always downloads with yt-dlp: open a video and its entry appears.'),
-    p(el('b', { textContent: 'Other sites' }), ' have two modes, switched at the bottom and remembered per site:'),
-    p('• ', el('b', { textContent: 'Scraper' }), ' finds the video files in the page (<video> tags, links, the files and streams it loads while playing) and downloads them in Chrome, so your login cookies are used. Play the video if nothing shows up.'),
-    p('• ', el('b', { textContent: 'yt-dlp' }), ' hands the page to yt-dlp (about 1,800 sites), with your Chrome cookies for that site unless you turn that off in Settings.'),
-    p('Pick the format and quality in the grey box, rename with the pencil, then press Download. The arrow next to Download has Save as, audio only, Download a section, Preview and Copy URL.'),
-    p('Shortcuts: ', el('b', { textContent: 'Alt+Shift+D' }), ' opens this panel; right-click a video, a link or the page for “Download … with Tako”.'),
-    p('yt-dlp downloads need the helper: run ', el('code', { textContent: 'native\\install.ps1' }), ' once from a normal PowerShell window.'),
-    p('Streams encrypted with AES-128 are decrypted automatically. DRM-protected streams (Widevine, PlayReady, FairPlay — Netflix, Disney+, Prime Video and the like) can’t be downloaded, same as in Video DownloadHelper.')));
+  const ver = chrome.runtime.getManifest?.().version || '';
+  const installCmd = 'powershell -ExecutionPolicy Bypass -File native\\install.ps1';
+  const copyText = (text, okMsg) => navigator.clipboard.writeText(text).then(() => showToast(okMsg), () => showToast('Couldn’t copy'));
+
+  // Live helper diagnostics right inside Help so troubleshooting is one click away.
+  let lastHelper = null;
+  const status = el('div', { className: 'status', textContent: 'Checking yt-dlp helper…' });
+  const updateBtn = el('button', { className: 'link', textContent: 'Update yt-dlp', disabled: true });
+  const recheckBtn = el('button', { className: 'link', textContent: 'Re-check' });
+  const copyCmdBtn = el('button', { className: 'link', textContent: 'Copy install command', hidden: true,
+    onclick: () => copyText(installCmd, 'Install command copied') });
+  const diagBtn = el('button', { className: 'link', textContent: 'Copy diagnostics', onclick: () => {
+    const info = [
+      `Tako v${ver}`,
+      `Mode: ${mode}${locked ? ' (locked)' : ''}`,
+      `Helper: ${lastHelper?.version ? `v${lastHelper.helper || '?'} · yt-dlp ${lastHelper.version}${lastHelper.ffmpeg ? ` · ffmpeg ${lastHelper.ffmpeg}` : ''}${lastHelper.jsRuntime ? ` · ${lastHelper.jsRuntime}` : ''}` : (lastHelper?.problem || lastHelper?.error || 'not connected')}`,
+      `Settings: container=${settings.container}, height=${settings.height}, otherMode=${settings.otherMode}, cookies=${settings.ytdlpCookies}, ytCookies=${settings.ytCookies}`,
+    ].join('\n');
+    copyText(info, 'Diagnostics copied');
+  } });
+
+  const checkHelper = async () => {
+    status.className = 'status';
+    status.textContent = 'Checking yt-dlp helper…';
+    const r = await send({ type: 'helperStatus' }).catch(e => ({ error: e.message }));
+    lastHelper = r;
+    if (r?.version && !r.problem) {
+      status.textContent = `Helper connected · yt-dlp ${r.version}${r.ffmpeg ? ` · ffmpeg ${r.ffmpeg}` : ''}${r.jsRuntime ? ` · ${r.jsRuntime}` : ''}`;
+      status.classList.add('ok');
+      updateBtn.disabled = false;
+      copyCmdBtn.hidden = true;
+    } else {
+      status.textContent = r?.problem || r?.error || 'Helper not connected';
+      status.classList.add('err');
+      updateBtn.disabled = !r?.version;
+      copyCmdBtn.hidden = false;
+    }
+  };
+  recheckBtn.onclick = checkHelper;
+  updateBtn.onclick = async () => {
+    updateBtn.disabled = true;
+    status.className = 'status';
+    status.textContent = 'Updating yt-dlp… (this can take a minute)';
+    const r = await send({ type: 'updateYtdlp' }).catch(e => ({ ok: false, text: e.message }));
+    status.textContent = r?.text || r?.error || 'Update finished';
+    status.classList.add(r?.ok ? 'ok' : 'err');
+    setTimeout(() => { if (status.isConnected) checkHelper(); }, 1500);
+  };
+
+  const faq = (q, ...body) => el('details', { className: 'faq' }, el('summary', { textContent: q }), el('div', { className: 'faq-body' }, ...body));
+
+  showView('Help',
+    el('div', { className: 'panel help' },
+      el('div', { className: 'help-brand' },
+        el('img', { src: 'icons/icon32.png', alt: '' }),
+        el('div', {}, el('b', { textContent: 'Tako Media Downloader' }), el('span', { textContent: ver ? `Version ${ver}` : '' })),
+        el('button', { className: 'link help-settings', textContent: 'Open Settings', onclick: settingsView })),
+      status,
+      el('div', { className: 'help-actions' }, updateBtn, recheckBtn, copyCmdBtn, diagBtn)),
+    el('div', { className: 'panel help' },
+      el('div', { className: 'panel-title', textContent: 'Troubleshooting' }),
+      faq('No video found on a page?',
+        p('Start playing the video for a second, then click ', el('b', { textContent: 'Scan the page again' }), '. If the site uses a custom player, switch the bottom toggle to ', el('b', { textContent: 'yt-dlp' }), ' or paste the URL with the link button.')),
+      faq('YouTube download fails or says “Sign in to confirm”?',
+        p('YouTube changes often and breaks older yt-dlp builds. Click ', el('b', { textContent: 'Update yt-dlp' }), ' above and retry. For age-restricted or members-only videos, turn on ', el('b', { textContent: 'YouTube cookies' }), ' in Settings.')),
+      faq('Helper not connected or FFmpeg moved?',
+        p('Run ', el('code', { textContent: installCmd }), ' from a normal PowerShell window inside the Tako folder, then click ↻ on ', el('code', { textContent: 'chrome://extensions' }), '.')),
+      faq('Why can’t Netflix / Disney+ / Prime Video be downloaded?',
+        p('Those streams use Widevine / PlayReady / FairPlay DRM and cannot be downloaded. Standard ', el('b', { textContent: 'AES-128' }), ' HLS streams are decrypted automatically.'))),
+    el('div', { className: 'panel help' },
+      el('div', { className: 'panel-title', textContent: 'Modes & Shortcuts' }),
+      p(el('b', { textContent: 'Scraper' }), ' grabs video files and HLS streams directly in Chrome using your login cookies. ', el('b', { textContent: 'yt-dlp' }), ' hands the page to yt-dlp (~1,800 sites, always used on YouTube).'),
+      p(el('kbd', { textContent: 'Alt+Shift+D' }), ' opens Tako · ', el('b', { textContent: 'Right-click' }), ' a video, link, or page for “Download … with Tako” · ', el('b', { textContent: 'Link icon' }), ' pastes any URL or playlist · ', el('b', { textContent: 'Arrow next to Download' }), ' has Save as, MP3 audio, Section clip, Preview, and Copy URL.')));
+  checkHelper();
 }
 
 // ---------- footer ----------
@@ -585,12 +715,18 @@ $('btnClear').append(icon('trash'));
 $('btnHelp').append(icon('help'));
 $('btnSide').append(icon('side'));
 
-$('btnSettings').onclick = settingsView;
+$('btnSettings').onclick = () => (activeView === 'settings' ? hideView() : settingsView());
 $('btnPaste').onclick = openPasteBar;
-$('btnHistory').onclick = historyView;
-$('btnHelp').onclick = helpView;
+$('btnHistory').onclick = () => (activeView === 'history' ? hideView() : historyView());
+$('btnHelp').onclick = () => (activeView === 'help' ? hideView() : helpView());
 $('btnFolder').onclick = () => chrome.downloads.showDefaultFolder();
-$('btnClear').onclick = () => { hideView(); if (tab) send({ type: 'clear', tabId: tab.id }); };
+$('btnClear').onclick = () => {
+  hideView();
+  const hadPreview = [...ui.values()].some(x => x.preview);
+  ui.clear();
+  if (hadPreview) send({ type: 'previewRule', pageUrl: '', url: '' }).catch(() => {});
+  if (tab) send({ type: 'clear', tabId: tab.id });
+};
 async function setMode(m) {
   if (locked || !/^https?:/.test(tab?.url || '')) return;
   hideView();
@@ -617,24 +753,52 @@ if (SIDE) {
 }
 
 // ---------- live updates ----------
+// A rename, section time, open <select> or live preview is active: redraws would interrupt it.
+const interacting = () => [...ui.values()].some(s => s.editing || s.preview)
+  || !!document.activeElement?.matches('input, select');
+let renderPending = false;
+function scheduleRender() {
+  if (interacting()) { renderPending = true; return; }
+  renderPending = false;
+  render();
+}
+document.addEventListener('focusout', () => {
+  if (renderPending && !interacting()) { renderPending = false; render(); }
+});
+window.addEventListener('pagehide', () => {
+  if ([...ui.values()].some(x => x.preview)) send({ type: 'previewRule', pageUrl: '', url: '' }).catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener(msg => {
   if (msg.type !== 'job') return;
   const before = jobsByItem.get(msg.itemId)?.state;
   jobsByItem.set(msg.itemId, msg);
-  // A download started, queued or finished: redraw so "Download all" counts what's left (unless typing).
-  if (msg.state !== before && ['running', 'queued', 'done', 'error'].includes(msg.state) && !typing()) render();
-  else refreshCard(msg.itemId);
+  const onThisTab = items.some(i => i.id === msg.itemId);
+  if (!onThisTab && settings.showOtherTabDownloads !== false && msg.state !== before && msg.state === 'done') {
+    showToast(`Saved: ${(msg.title || 'download').slice(0, 40)}`);
+  }
+  // A download started, queued or finished: redraw so "Download all" and "other tabs" stay in sync.
+  if (msg.state !== before && ['starting', 'running', 'queued', 'done', 'error'].includes(msg.state)) {
+    if (interacting()) { renderPending = true; refreshCard(msg.itemId); }
+    else { renderPending = false; render(); }
+  } else {
+    refreshCard(msg.itemId);
+  }
 });
-
-// A rename or a section time is being typed: redraws would wipe it.
-const typing = () => [...ui.values()].some(s => s.editing) || !!document.activeElement?.matches('input');
 
 chrome.storage.session.onChanged.addListener(changes => {
   const c = tab && changes[`tab:${tab.id}`];
   if (!c) return;
   items = c.newValue?.items || [];
-  // Don't wipe a rename or a section time being typed; the next change (or closing the field) catches up.
-  if (!typing()) render();
+  // Don't wipe a rename, open dropdown or preview; catch up once done.
+  scheduleRender();
+});
+
+// Keep settings in sync if changed in another view (e.g. popup vs side panel).
+chrome.storage.local.onChanged.addListener(changes => {
+  if (!changes.settings?.newValue) return;
+  settings = { ...settings, ...changes.settings.newValue };
+  scheduleRender();
 });
 
 async function pageThumbnail(tabId) {
@@ -665,10 +829,17 @@ async function load({ keepView = false } = {}) {
   locked = !!res?.locked;
   const liveJobs = (await send({ type: 'jobs' })) || [];
   if (seq !== loadSeq) return;
+  // Prune stale UI/job entries across tab switches so long-lived side panels don't accumulate state.
+  const keepUi = new Set(items.map(i => i.id));
+  const hadPreview = [...ui.values()].some(x => x.preview);
+  for (const id of ui.keys()) if (!keepUi.has(id)) ui.delete(id);
+  if (hadPreview && ![...ui.values()].some(x => x.preview)) send({ type: 'previewRule', pageUrl: '', url: '' }).catch(() => {});
+  const liveIds = new Set(liveJobs.map(j => j.itemId));
+  for (const [id, j] of jobsByItem) if (!keepUi.has(id) && !liveIds.has(id) && !isBusy(j)) jobsByItem.delete(id);
   for (const j of liveJobs) jobsByItem.set(j.itemId, j);
   render();
   const forTab = tab.id; // the side panel may have moved to another tab by the time the page answers
-  pageThumbnail(forTab).then(t => { if (t && seq === loadSeq && tab?.id === forTab) { pageThumb = t; render(); } });
+  pageThumbnail(forTab).then(t => { if (t && seq === loadSeq && tab?.id === forTab) { pageThumb = t; scheduleRender(); } });
 }
 
 (async () => {
@@ -680,7 +851,7 @@ async function load({ keepView = false } = {}) {
     chrome.tabs.onUpdated.addListener((id, info) => {
       if (id !== tab?.id) return;
       if (info.url) load();                                              // a new page
-      else if (info.status === 'complete' && !typing()) load({ keepView: true }); // storage changes catch up meanwhile
+      else if (info.status === 'complete' && !interacting()) load({ keepView: true }); // storage changes catch up meanwhile
     });
   }
 })();
