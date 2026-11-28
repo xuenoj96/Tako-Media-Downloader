@@ -10,6 +10,16 @@ bot/bot.lock
 __pycache__/
 *.pyc
 
+# Demo recording workspace (docs/demo/run.ps1); only the scripts are committed
+docs/demo/out/
+docs/demo/dl/
+docs/demo/downloads/
+docs/demo/profile*/
+docs/demo/site/media/
+docs/demo/site/_frames/
+docs/demo/site/_icon.png
+docs/demo/font.ttf
+
 # Created by native/install.ps1 on each PC (contain local paths)
 native/config.json
 native/host.bat

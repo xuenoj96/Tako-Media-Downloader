@@ -4,6 +4,18 @@ A Windows Chrome/Chromium media downloader extension powered by `yt-dlp` and an 
 
 > **Supported browsers:** Chrome, Edge, Brave, Chromium, Vivaldi (Windows)
 
+<p align="center">
+  <img src="docs/media/01-download.gif" alt="Opening GrabmOJi on a page with a video and downloading it" width="860">
+</p>
+
+<p align="center">
+  🎬 <a href="docs/media/grabmoji-walkthrough.mp4"><b>Watch the full walkthrough video</b></a> (1&nbsp;min 46&nbsp;s, MP4)
+  &nbsp;·&nbsp; <a href="#installation">Install</a>
+  &nbsp;·&nbsp; <a href="#usage">How to use it</a>
+  &nbsp;·&nbsp; <a href="#telegram-bot-optional">Telegram bot</a>
+  &nbsp;·&nbsp; <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
 ---
 
 ## Features
@@ -40,24 +52,71 @@ powershell -ExecutionPolicy Bypass -File "native\install.ps1"
 - To uninstall the helper later: `powershell -ExecutionPolicy Bypass -File "native\install.ps1" -Uninstall`
 
 ### 3. Load the extension
-1. Open `chrome://extensions` (or your Chromium browser's extensions page).
-2. Enable **Developer mode**.
+1. Open `chrome://extensions` (or your Chromium browser's extensions page: `edge://extensions`, `brave://extensions`, …).
+2. Enable **Developer mode** (a switch in the top-right corner; in Edge it's in the left sidebar).
 3. Click **Load unpacked** and select the `GrabmOJi` folder.
+4. Click the puzzle-piece icon in the toolbar and **pin GrabmOJi** so its icon is always visible.
+
+> **Getting a new version:** download or `git pull` the new files into the same folder, then click the ↻ reload button on GrabmOJi's card in the extensions page.
 
 ---
 
 ## Usage
 
-- Click the **GrabmOJi** toolbar icon or press **`Alt+Shift+D`** (you can also pin it to the **Side Panel**).
-- Pick a format and quality, optionally rename the file, and click **Download**.
-- Use the **arrow menu** next to Download for:
-  - *Save as*
-  - *Audio only*
+### Download a video
+
+1. Open any page with a video.
+2. Click the **GrabmOJi** toolbar icon or press **`Alt+Shift+D`**.
+3. GrabmOJi lists the videos it found. Pick a format and quality in the grey box (it shows the file size), then press **Download**.
+4. Progress shows right in the panel. When it says **✓ Saved**, the file is in your Downloads folder. **Show file** shows it in its folder.
+
+<p align="center"><img src="docs/media/01-download.gif" alt="Downloading a video with GrabmOJi" width="860"></p>
+
+> Nothing found? Start playing the video for a moment, then open the panel again (or click **Scan the page again**).
+
+### Rename, download a section, preview
+
+- **Rename:** click the ✏️ pencil, type a new name, press Enter.
+- The **arrow ▾** next to Download has more options:
+  - *Save as…* — choose where to save it
   - *Download with yt-dlp*
-  - *Download a section* (`From` / `To`)
-  - *Preview* / *Copy URL*
-- Right-click any video, link, or page for **"Download ... with GrabmOJi"**.
-- Click the **Settings** (gear) icon to configure default format/quality, Downloads subfolder, max concurrent downloads, `.ts` → `.mp4` remuxing, cookies, playlists, subtitles, cover art, SponsorBlock, and `yt-dlp` updates.
+  - *Audio only (MP3)* — on YouTube and yt-dlp sites
+  - *Download a section* — set **From** and **To** (e.g. `1:20` to `2:05`) to save only that part
+  - *Preview* — play it inside the panel before downloading
+  - *Copy URL*, *Remove from list*
+
+<p align="center"><img src="docs/media/02-options.gif" alt="Renaming, the arrow menu, download a section, and preview" width="860"></p>
+
+### Several videos on one page
+
+Pages with two or more videos get a **Download all** button. Up to 3 downloads run at once (change it in Settings); the rest wait as *Queued*. The 🕘 clock icon shows your download history.
+
+<p align="center"><img src="docs/media/03-download-all.gif" alt="Download all and the download history" width="860"></p>
+
+### Two modes: Scraper and yt-dlp
+
+For websites other than YouTube, switch modes at the bottom of the panel. GrabmOJi remembers your choice for each site.
+
+| Mode | How it works | Best for |
+| --- | --- | --- |
+| **Scraper** | Finds the video files in the page and downloads them in the browser, with your login cookies. Handles HLS streams and AES-128 encryption. | Sites where you're logged in, unusual players |
+| **yt-dlp** | Hands the page to `yt-dlp` (about 1,800 supported sites). | Big video sites, best quality, audio-only |
+
+**YouTube always uses yt-dlp.** Open a video or playlist and its card appears.
+
+<p align="center"><img src="docs/media/05-modes.gif" alt="Switching between Scraper and yt-dlp mode" width="860"></p>
+
+### Settings
+
+Click the ⚙️ gear icon for preferred format and quality, a subfolder inside Downloads, downloads at the same time, *Ask where to save*, `.ts` → `.mp4` conversion, and the default mode. For yt-dlp there are also cookies (needed for age-restricted or members-only videos), whole playlists, subtitles and their languages, cover art, SponsorBlock, the helper status, and **Update yt-dlp**.
+
+<p align="center"><img src="docs/media/04-settings.gif" alt="The Settings view" width="860"></p>
+
+### More ways to open it
+
+- **Right-click** a video, a link, or the page → **"Download … with GrabmOJi"**.
+- **Side panel:** the ▣ button at the bottom-right docks GrabmOJi to the side of the browser, where it follows the tab you're on.
+- **Paste a URL:** the 🔗 button lets you paste any video or playlist link.
 
 ---
 
@@ -111,6 +170,7 @@ GrabmOJi/
 ├── offscreen.html / .js  # Offscreen document for HLS/stream downloading & decryption
 ├── hls.js                # HLS playlist & AES-128 segment handling
 ├── icons/                # Extension icons
+├── docs/media/           # GIFs and the walkthrough video used in this README
 ├── native/
 │   ├── install.ps1       # Registers the Deno native messaging host
 │   └── host.ts           # Native messaging bridge to yt-dlp & FFmpeg
