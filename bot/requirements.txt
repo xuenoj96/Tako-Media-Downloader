@@ -1,0 +1,4 @@
+telethon>=1.36,<2
+cryptg
+aiohttp>=3.9
+cryptography>=42

@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "GrabmOJi",
+  "version": "1.0.0",
+  "description": "Downloads videos: YouTube with yt-dlp; other sites by scraping the page (with your cookies) or with yt-dlp.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyNSvXpbBWq+POMDNE8Gvm82c4wFJyAO8+OBtkbTAri9uJNR6zkutluSJ4HXw00yD7bvp1wr+riDVxMKOy4opgtSVh3Z71oI+hizKW11KpnNjtVmuLYEuw0wTt21pVOx+uAxW2/+EPhMiSPgNHMUOWg9M295R1CbuHgKHC9uaxBEpCqX7D4TLGSH6Il+k+4S4v331m2tQU8pjLRmVQUnACUNGpqCYWFFtsXuCIXcdEZNN8IbRYtcwX/tXVBz90x49SH+aFK0FlOKhPyqGaafAb8GRYEXweJZ8wWGVfehXiCsDbte6Nif9KOMOtbIBJ9MSr9f++GuVL4DVUC+OiimsbQIDAQAB",
+  "permissions": ["webRequest", "downloads", "storage", "offscreen", "declarativeNetRequestWithHostAccess", "nativeMessaging", "scripting", "sidePanel", "favicon", "tabs", "cookies", "contextMenus"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "GrabmOJi",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
+  },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+D" }, "description": "Open GrabmOJi" }
+  },
+  "side_panel": { "default_path": "popup.html?side=1" }
+}

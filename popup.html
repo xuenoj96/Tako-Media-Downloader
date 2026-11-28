@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>GrabmOJi</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main id="main">
+  <div id="pasteBar" class="paste-bar" hidden></div>
+  <div id="list"></div>
+  <section id="view" hidden></section>
+</main>
+<footer>
+  <button class="icon" id="btnSettings" title="Settings"></button>
+  <button class="icon" id="btnPaste" title="Paste URL to download"></button>
+  <span class="spacer"></span>
+  <div class="mode" id="mode" role="radiogroup" aria-label="Download mode">
+    <button data-mode="scraper" role="radio" title="Find the video files on this page and download them in Chrome, with your cookies">Scraper</button>
+    <button data-mode="ytdlp" role="radio" title="Let yt-dlp read this page (about 1,800 sites)">yt-dlp</button>
+  </div>
+  <button class="icon" id="btnHistory" title="Download history"></button>
+  <button class="icon" id="btnFolder" title="Open downloads folder"></button>
+  <button class="icon" id="btnClear" title="Clear this list"></button>
+  <button class="icon" id="btnHelp" title="Help"></button>
+  <button class="icon" id="btnSide" title="Open in side panel"></button>
+</footer>
+<div id="menu" class="menu" hidden></div>
+<script src="popup.js"></script>
+</body>
+</html>

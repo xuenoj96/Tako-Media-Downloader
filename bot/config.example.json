@@ -1,0 +1,19 @@
+{
+  "api_id": 0,
+  "api_hash": "",
+  "bot_token": "",
+  "allowed_users": [],
+
+  "subfolder": "GrabmOJi Bot",
+  "keep_files": true,
+  "parallel": 2,
+  "concurrent_fragments": 4,
+  "upload_connections": 8,
+  "auto_split": true,
+  "quick_quality": "",
+  "subtitles": false,
+  "subtitle_langs": "en.*",
+  "embed_thumbnail": false,
+  "sponsorblock": false,
+  "cookies_file": ""
+}

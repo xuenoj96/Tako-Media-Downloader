@@ -1,0 +1,16 @@
+# Secrets - never upload these
+bot/config.json
+bot/*.session
+bot/*.session-journal
+
+# Bot runtime files
+bot/.venv/
+bot/bot.log
+bot/bot.lock
+__pycache__/
+*.pyc
+
+# Created by native/install.ps1 on each PC (contain local paths)
+native/config.json
+native/host.bat
+native/com.grabmoji.ytdlp.json
