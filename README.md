@@ -14,6 +14,7 @@ A Windows Chrome/Chromium media downloader extension powered by `yt-dlp` and an 
   &nbsp;·&nbsp; <a href="#usage">How to use it</a>
   &nbsp;·&nbsp; <a href="#telegram-bot-optional">Telegram bot</a>
   &nbsp;·&nbsp; <a href="#troubleshooting">Troubleshooting</a>
+  &nbsp;·&nbsp; <a href="#license">License</a>
 </p>
 
 ---
@@ -29,6 +30,8 @@ A Windows Chrome/Chromium media downloader extension powered by `yt-dlp` and an 
 - **Telegram Bot (`bot/`)** — Send a link to your private bot from your phone; your PC downloads it and sends the video back (up to **2 GB** via Telegram MTProto / Telethon).
 
 > **Note:** DRM-protected streams (e.g. Netflix, Disney+, Prime Video) cannot be downloaded.
+>
+> **Use it responsibly:** only download videos you have the right to download, such as your own uploads, freely licensed content, or videos the site allows you to save. Respect copyright and each site's terms of service.
 
 ---
 
@@ -182,3 +185,11 @@ GrabmOJi/
     ├── setup.ps1
     └── start-bot.bat
 ```
+
+---
+
+## License
+
+GrabmOJi is released under the [MIT License](LICENSE): you can use, change and share it freely, as long as you keep the copyright notice. It comes with no warranty.
+
+GrabmOJi doesn't include yt-dlp, FFmpeg or Deno. It runs the copies you install, and they keep their own licenses.
