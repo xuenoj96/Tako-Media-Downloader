@@ -3,6 +3,8 @@
 A Windows Chrome/Chromium media downloader extension powered by `yt-dlp` and an in-browser stream scraper, with an optional self-hosted Telegram bot for sending videos straight to your phone.
 
 > **Supported browsers:** Chrome, Edge, Brave, Chromium, Vivaldi (Windows)
+>
+> ⚡ **Just want to install and use it?** Skip the details and read the **[2-Minute Quick Start (no tech jargon)](QUICKSTART.md)**.
 
 <p align="center">
   <img src="docs/media/01-download.gif" alt="Opening GrabmOJi on a page with a video and downloading it" width="860">
