@@ -64,6 +64,26 @@ Keep that **same PowerShell window** open:
 
 ---
 
+## Want to move the GrabmOJi folder later?
+
+If you unzipped GrabmOJi into your **Downloads** folder, set everything up, and now want to move it somewhere safer (like **Documents**), do these 3 steps:
+
+1. **Move the folder** from `Downloads` to the new place (for example, `Documents\GrabmOJi`).
+2. **Re-run the setup script** from the new location:
+   - Open **Windows PowerShell** (Windows key → type `PowerShell`).
+   - Type `cd ` (with a space), **drag and drop** the moved `GrabmOJi` folder into PowerShell, and press **Enter**.
+   - Paste this and press **Enter**:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File "native\install.ps1"
+     ```
+3. **Point your browser to the new folder:**
+   - Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
+   - Click **Remove** on the old GrabmOJi card.
+   - Click **Load unpacked** and pick the `GrabmOJi` folder in its **new** location.
+   - Pin the icon again if needed.
+
+---
+
 ## Quick fixes if something goes wrong
 
 | Problem | Fix |
@@ -71,4 +91,4 @@ Keep that **same PowerShell window** open:
 | **"Helper not installed"** | Do **Step 3** again, then go to `chrome://extensions` and click the **↻** reload button on GrabmOJi. |
 | **No video found on a page** | Press **Play** on the video for 2–3 seconds, then open GrabmOJi again. Still nothing? Switch between **Scraper** and **yt-dlp** at the bottom of the GrabmOJi popup. |
 | **YouTube stops working** | Open GrabmOJi → click the **⚙️ Settings** gear → click **Update yt-dlp**. |
-| **Moved the GrabmOJi folder** | Do **Step 3** again, then click **↻** reload on `chrome://extensions`. |
+| **Moved the GrabmOJi folder** | Follow **Want to move the GrabmOJi folder later?** right above (re-run `native\install.ps1` + **Remove** and **Load unpacked** from the new folder). |
