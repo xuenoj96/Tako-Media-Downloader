@@ -7,7 +7,7 @@ import { parsePlaylist } from './hls.js';
 import { parseMpd } from './dash.js';
 import {
   MIN_FILE_BYTES, hostOf, isYouTube, ytdlpPage, ytdlpTarget, youtubePlaylist,
-  cookieUrlsFor, isPrivateHost, siteOf, classify, wholeFileUrl, extFor, urlBase, safeName, normalizePlaylistItems,
+  cookieUrlsFor, isPrivateHost, siteOf, classify, wholeFileUrl, extFor, urlBase, safeName, normalizePlaylistItems, playlistItemsWithout,
 } from './media.js';
 import { handleOffscreenMessage, setOffscreenSink } from './offscreen.js';
 
@@ -71,10 +71,11 @@ function modeFor(url) {
 
 // ---------- per-tab store (memory, mirrored to storage.session; the panel re-renders on changes) ----------
 const tabs = new Map();      // tabId -> {items, children: Set<url>, page}
-const tabLoads = new Map();  // tabId -> Promise while being read from storage
-const tabGen = new Map();    // tabId -> bumped on every clear
-const tabIO = new Map();     // tabId -> serialized storage chain
+const tabLoads = new Map();  // tabId -> Promise while being read from storage (so two callers share one copy)
+const tabGen = new Map();    // tabId -> bumped on every clear, so a read started before it can't bring old entries back
+const tabIO = new Map();     // tabId -> tail of that tab's storage reads/writes, which run one at a time in order
 
+// Runs a storage operation for a tab after the ones already started for it (a read never overtakes a remove).
 function tabStorage(tabId, op) {
   const run = (tabIO.get(tabId) || Promise.resolve()).then(op);
   const tail = run.catch(() => {});
@@ -124,6 +125,8 @@ async function clearTab(tabId) {
   chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
 }
 
+// yt-dlp look-ups still running for a tab's entries; stopped when the list is cleared (navigation, reload,
+// closing the tab), so quick clicking through videos doesn't leave a yt-dlp per video running for 90 s.
 const infoRuns = new Map(); // tabId -> Set<stop()>
 function stopInfo(tabId) {
   const runs = infoRuns.get(tabId);
@@ -133,12 +136,16 @@ function stopInfo(tabId) {
 
 const pageKey = url => { try { const u = new URL(url); return u.origin + u.pathname + u.search; } catch { return url || ''; } };
 
-async function addYtdlpItem(tabId, url, title, { playlist = false, wait = false, forceCookies = false } = {}) {
+// Adds the yt-dlp entry for a page (YouTube etc.) and reads its title, thumbnail, qualities and sizes in the
+// background, so the panel shows the card at once. `wait` = return only once yt-dlp has answered.
+// `pageUrl` = the page the link was found on (its cookies go to yt-dlp too, for embeds); defaults to the
+// tab's page. A URL typed into the panel passes itself, so the open tab's site gets none of its cookies sent.
+async function addYtdlpItem(tabId, url, title, { playlist = false, wait = false, forceCookies = false, pageUrl = null } = {}) {
   const t = await getTab(tabId);
   if (t.items.some(i => i.kind === 'ytdlp' && i.url === url)) return;
-  const tabObj = await chrome.tabs.get(tabId).catch(() => null);
+  const tabObj = pageUrl ? null : await chrome.tabs.get(tabId).catch(() => null);
   const item = {
-    id: crypto.randomUUID(), kind: 'ytdlp', url, pageUrl: tabObj?.url || url, title: title || (playlist ? 'Playlist' : url),
+    id: crypto.randomUUID(), kind: 'ytdlp', url, pageUrl: pageUrl || tabObj?.url || url, title: title || (playlist ? 'Playlist' : url),
     site: hostOf(url), infoState: 'loading', found: Date.now(),
     ...(playlist ? { playlist: true } : {}),
     ...(forceCookies ? { forceCookies: true } : {}),
@@ -189,7 +196,9 @@ async function addYtdlpItem(tabId, url, title, { playlist = false, wait = false,
 async function onPage(tabId, url, title) {
   await prefsReady;
   const t = await getTab(tabId);
-  if (t.page !== pageKey(url)) {
+  if (t.page !== pageKey(url)) {             // new page (also in-page navigation on sites like YouTube)
+    // On in-page navigation the new video's stream often loads a moment *before* the address changes;
+    // keep what the same site loaded in the last few seconds instead of wiping it with the old page.
     let origin = '';
     try { origin = new URL(url).origin; } catch { /* keep nothing */ }
     const keep = t.page ? t.items.filter(i => i.kind !== 'ytdlp' && Date.now() - i.found < 4000 && i.pageUrl && (() => { try { return new URL(i.pageUrl).origin === origin; } catch { return false; } })()) : [];
@@ -214,10 +223,17 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 // ---------- header rules: look like the page's own player ----------
+// Many video hosts refuse requests that don't come from the page's player: they check the Referer and often
+// the Origin (ours would otherwise say chrome-extension://…). The browser's downloader can't be given these (and
+// ignores header rules), but the extension's own fetches can. Each rule covers only the hosts of one job,
+// so two downloads from different pages never send each other's headers.
+// Firefox's initiator is the extension's internal UUID host, not its add-on ID, hence getURL().
 const EXT_INITIATOR = (() => {
   try { return new URL(chrome.runtime.getURL('')).hostname; } catch { return chrome.runtime.id; }
 })();
 
+// On a fresh start, rules left over from before a restart are removed, unless the offscreen page is still
+// running downloads (their rules come back with their heartbeat and are removed when they finish).
 const rulesReady = (async () => {
   try {
     if (HAS_OFFSCREEN && chrome.runtime.getContexts) {
@@ -267,6 +283,7 @@ async function setPreviewRule(pageUrl, mediaUrl) {
   if (ok) previewRuleId = id;
 }
 
+// priority 2 for downloads, 1 for quick look-ups, so a running download's headers win.
 async function refererRule(pageUrl, hosts, priority = 1) {
   if (!/^https?:/.test(pageUrl || '')) return null;
   const id = await newRuleId();
@@ -315,6 +332,7 @@ function scanPage() {
   return out;
 }
 
+// First bytes of a URL (with the browser's cookies): its type and full size, without downloading it.
 async function probeUrl(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -356,9 +374,13 @@ function scrape(tabId) {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     let pageHost = '';
     try { pageHost = new URL(tab?.url).hostname; } catch { return; }
+    // The page decides which URLs the scraper finds, and probing sends your cookies with the page's
+    // Referer/Origin, so a page must not be able to aim those requests at your local network.
+    // Private addresses only from a page that is itself on one (your NAS, a local test server).
     const reachable = c => !isPrivateHost(new URL(c.url).hostname) || isPrivateHost(pageHost);
     const fresh = [...found.values()].filter(c => !t.items.some(i => i.url === c.url) && !t.children.has(c.url) && reachable(c)).slice(0, 40);
     if (!fresh.length) return;
+    // <video> sources are what the page plays anyway; plain links to other sites aren't probed (see addScraped).
     for (const c of fresh) if (c.how === 'link' && siteOf(new URL(c.url).hostname) !== siteOf(pageHost)) c.offsite = true;
     const addAll = async () => {
       let next = 0;
@@ -367,6 +389,7 @@ function scrape(tabId) {
       };
       await Promise.all(Array.from({ length: Math.min(5, fresh.length) }, worker));
     };
+    // Only the hosts that get probed; a rule with no hosts would cover every request the extension makes.
     const probed = [...new Set(fresh.filter(c => !c.offsite).map(c => new URL(c.url).hostname))];
     await (probed.length ? withHeaders(tab.url, probed, addAll) : addAll());
   })().catch(() => {}).finally(() => scraping.delete(tabId));
@@ -379,6 +402,7 @@ function header(details, name) {
   return details.responseHeaders?.find(h => h.name.toLowerCase() === name)?.value || '';
 }
 
+// Requests a site's own service worker makes have no tab; credit them to the one tab showing that site.
 async function tabForRequest(details) {
   if (details.tabId >= 0) return details.tabId;
   if (!/^https?:/.test(details.initiator || '')) return -1;
@@ -497,12 +521,16 @@ async function addMedia(tabId, { url, ctype = '', total = 0, kind, extra = {} })
 }
 
 // ---------- browser cookies for yt-dlp ----------
+// The cookie store the tab uses (normal or incognito), so an incognito tab never sends normal-profile cookies.
 async function cookieStoreFor(tabId) {
   if (tabId == null || tabId < 0) return undefined;
   const stores = await chrome.cookies.getAllCookieStores().catch(() => []);
   return stores.find(s => s.tabIds.includes(tabId))?.id;
 }
 
+// Exactly the cookies the browser itself would send to these URLs (it applies its own public-suffix rules,
+// so sites like zdf.de, nrk.no or bbc.co.uk all work). YouTube only if switched on in Settings, unless the
+// user asked for cookies on this one entry (forceCookies: "Retry with cookies").
 async function cookiesFor(urls, tabId, { forceCookies = false } = {}) {
   if (!forceCookies && !prefs.settings.ytdlpCookies) return undefined;
   const storeId = await cookieStoreFor(tabId);
@@ -557,6 +585,8 @@ function ytdlpError(err, url, usedCookies = false) {
   return e;
 }
 
+// One request, one reply (info / version / reveal). With `track` (a Set), a stop() is kept in it while the
+// request runs: calling it closes the connection, and the helper then ends what it started.
 function nativeOnce(msg, timeoutMs = 90_000, track = null) {
   return new Promise(resolve => {
     let port;
@@ -583,7 +613,7 @@ const jobs = new Map();
 const ended = job => job.last.state === 'done' || job.last.state === 'error';
 
 function emit(job, patch) {
-  if (ended(job)) return;
+  if (ended(job)) return;  // already finished; late or duplicate messages change nothing
   job.last = { ...job.last, ...patch };
   if (job.last.state === 'error' && job.retrySpec) job.last.canRetry = true;
   chrome.runtime.sendMessage({
@@ -597,6 +627,7 @@ function emit(job, patch) {
   }
 }
 
+// Writes to the history one at a time, so two downloads finishing together both get recorded.
 let historyChain = Promise.resolve();
 function addHistory(job, patch) {
   historyChain = historyChain.then(async () => {
@@ -935,37 +966,17 @@ async function postprocessFile(job, d, id, spec) {
     await chrome.downloads.erase({ id }).catch(() => {});
     return emit(job, { state: 'done', percent: 100, file: r.file, downloadId: null, text: 'Done', warning: job.warning || '' });
   }
-  emit(job, { state: 'error', text: r?.cancelled ? 'Cancelled' : (r?.error || 'FFmpeg conversion failed') });
+  // The download itself worked: keep it (and say so) rather than reporting an error and leaving
+  // an unexplained "-raw" file behind in Downloads.
+  const why = r?.cancelled ? 'conversion cancelled'
+    : /not installed|not found/i.test(r?.error || '') ? 'the helper isn’t installed' : (r?.error || 'FFmpeg conversion failed');
+  emit(job, {
+    state: 'done', percent: 100, file: d.filename, downloadId: id, text: 'Done',
+    warning: [job.warning, `kept the original, unconverted file (${why})`].filter(Boolean).join(' · '),
+  });
 }
 
 // ---------- playlist selection & history duplicate helper ----------
-function expandRangeSpec(spec, maxCount) {
-  const clean = normalizePlaylistItems(spec);
-  if (!clean) return maxCount ? Array.from({ length: maxCount }, (_, i) => i + 1) : [];
-  const set = new Set();
-  for (const part of clean.split(',')) {
-    const [aStr, bStr] = part.split('-');
-    const a = Number(aStr), b = bStr !== undefined ? Number(bStr) : a;
-    const lo = Math.max(1, Math.min(a, b)), hi = Math.min(maxCount || Math.max(a, b), Math.max(a, b));
-    for (let i = lo; i <= hi; i++) set.add(i);
-  }
-  return [...set].sort((x, y) => x - y);
-}
-
-function compressRanges(nums) {
-  if (!nums.length) return '';
-  const sorted = [...new Set(nums)].sort((a, b) => a - b);
-  const parts = [];
-  let start = sorted[0], prev = sorted[0];
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i] === prev + 1) { prev = sorted[i]; continue; }
-    parts.push(start === prev ? String(start) : `${start}-${prev}`);
-    start = prev = sorted[i];
-  }
-  parts.push(start === prev ? String(start) : `${start}-${prev}`);
-  return parts.join(',');
-}
-
 async function resolvePlaylistSelection(item, rawSpec, skipDuplicates) {
   const cleanSpec = normalizePlaylistItems(rawSpec);
   if (!skipDuplicates) return { playlistItems: cleanSpec, archive: false };
@@ -986,25 +997,26 @@ async function resolvePlaylistSelection(item, rawSpec, skipDuplicates) {
     } catch { /* ignore */ }
   }
 
-  const wanted = new Set(expandRangeSpec(cleanSpec, item.entries.length));
-  const kept = [];
+  const skip = [];
   for (const e of item.entries) {
-    if (wanted.size && !wanted.has(e.index)) continue;
     const canon = e.url ? (ytdlpPage(e.url) || e.url) : '';
-    const dup = (canon && seenUrls.has(canon)) || (e.id && isYouTube(item.url) && seenIds.has(e.id));
-    if (!dup) kept.push(e.index);
+    if ((canon && seenUrls.has(canon)) || (e.id && isYouTube(item.url) && seenIds.has(e.id))) skip.push(e.index);
   }
-  if (!kept.length && item.entries.length <= (item.count || item.entries.length)) {
-    throw new Error('All selected videos are already in your download history');
-  }
-  return { playlistItems: compressRanges(kept) || cleanSpec, archive: true };
+  const playlistItems = playlistItemsWithout(cleanSpec, { count: item.count || 0, skip });
+  if (playlistItems === null) throw new Error('All selected videos are already in your download history');
+  return { playlistItems, archive: true };
 }
 
 // ---------- queue ----------
+// Only a few downloads run at once (Settings, default 3); the rest wait as "Queued" and start by themselves.
+// Too many at once saturates the disk and CPU and trips sites' rate limits. The queue is kept in
+// storage.session too (with a copy of each entry), so it survives this worker being stopped.
 const queue = []; // [{job, run, spec}]
 let queuePaused = false;
 const isActive = j => !ended(j) && j.last.state !== 'queued';
-const orphans = new Set();
+// Downloads from before a restart that no live job watches yet (browser downloads, offscreen jobs): they still
+// take a slot. Offscreen jobs become live jobs again with their next heartbeat.
+const orphans = new Set(); // jobIds
 const activeCount = () => {
   let n = 0;
   for (const j of jobs.values()) if (isActive(j)) n++;
@@ -1301,7 +1313,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
           : null;
         const looksLikePlaylist = !!ytList || /\/(playlist|sets|album|showcase)(\/|$|\?)/i.test(u.pathname);
         const target = ytList || ytdlpPage(u.href) || u.href;
-        await addYtdlpItem(msg.tabId, target, '', { playlist: looksLikePlaylist });
+        await addYtdlpItem(msg.tabId, target, '', { playlist: looksLikePlaylist, pageUrl: u.href });
         return true;
       })());
     case 'helperStatus':
@@ -1315,7 +1327,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         if (it) {
           t.items = t.items.filter(i => i !== it);
           await saveTab(msg.tabId);
-          await addYtdlpItem(msg.tabId, it.url, it.title, { playlist: !!it.playlist, forceCookies: !!msg.forceCookies || !!it.forceCookies });
+          await addYtdlpItem(msg.tabId, it.url, it.title, {
+            playlist: !!it.playlist, forceCookies: !!msg.forceCookies || !!it.forceCookies, pageUrl: it.pageUrl || null,
+          });
         }
         return true;
       })());

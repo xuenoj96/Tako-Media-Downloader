@@ -78,6 +78,9 @@ export function cookieUrlsFor(urls) {
 }
 
 // Loopback, private-network and link-local addresses, and intranet names (no dots, .local, .lan, …).
+// Used so a web page can't aim cookie-carrying probes at your local network. (A public name that resolves
+// to a private address isn't caught; the browser's own fetches have that gap too.) IPv4 forms like 0x7f.1
+// are already normalised by URL() before they get here.
 export function isPrivateHost(host) {
   const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (!h) return false;
@@ -92,6 +95,8 @@ export function isPrivateHost(host) {
   return h.includes(':') && (h === '::1' || h === '::' || /^f[cd]|^fe[89ab]|^::ffff:/.test(h));
 }
 
+// The site a host belongs to: its last two labels, or three under country-code ones like co.uk / com.au.
+// An approximation of the public-suffix list, enough to tell the page's own links from links elsewhere.
 export function siteOf(host) {
   if (/^[\d.]+$|:/.test(host)) return host;
   const p = host.split('.');
@@ -99,10 +104,14 @@ export function siteOf(host) {
   return p.slice(-n).join('.');
 }
 
+// Pieces of a stream, not whole videos: numbered segments/fragments/chunks.
 const FRAGMENT_PATH = /(^|[/_.-])(seg|segment|frag|fragment|chunk)[-_]?\d+[^/]*$|\/range\/\d+-\d+/i;
+// Query parameters that ask for one byte range of a file; without them the same URL is the whole file.
 const RANGE_PARAMS = ['range', 'bytestart', 'byteend', 'bytes'];
+// Content types servers use when they don't say what it is.
 const GENERIC_TYPE = /^(application\/(octet-stream|binary|force-download)|binary\/octet-stream|text\/plain|)$/;
-const NON_MEDIA_TYPE = /^(text\/(html|css|javascript)|application\/(json|javascript|xhtml\+xml)|image\/)/;
+// Content types that are never downloadable media, even if the URL ends in .mp4 / .m3u8.
+const NON_MEDIA_TYPE =/^(text\/(html|css|javascript)|application\/(json|javascript|xhtml\+xml)|image\/)/;
 
 export function classify(url, ctype = '') {
   const ct = String(ctype || '').toLowerCase().split(';')[0].trim();
@@ -160,4 +169,52 @@ export const PLAYLIST_ITEMS_RE = /^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/;
 export function normalizePlaylistItems(spec) {
   const clean = String(spec || '').replace(/\s+/g, '');
   return PLAYLIST_ITEMS_RE.test(clean) ? clean : '';
+}
+
+// "Up to the end of the playlist" when its length isn't known; yt-dlp simply stops at the last video.
+export const PLAYLIST_END = 99999;
+
+// "1-3,7,9-5" -> [[1,3],[5,9]]: sorted, overlapping/adjacent ranges merged, positions start at 1.
+export function parseRanges(spec) {
+  const clean = normalizePlaylistItems(spec);
+  if (!clean) return [];
+  const pairs = clean.split(',').map(p => {
+    const [a, b = a] = p.split('-').map(Number);
+    return [Math.max(1, Math.min(a, b)), Math.max(a, b)];
+  }).filter(([a, b]) => b >= a);
+  return mergeRanges(pairs);
+}
+
+function mergeRanges(pairs) {
+  const out = [];
+  for (const [a, b] of [...pairs].sort((x, y) => x[0] - y[0])) {
+    const last = out.at(-1);
+    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+export const formatRanges = pairs => pairs.map(([a, b]) => (a === b ? String(a) : `${a}-${b}`)).join(',');
+
+// The --playlist-items value that skips the positions in `skip` (videos already downloaded).
+// The helper lists at most the first 200 videos, so positions past those are never in `skip` and stay
+// selected: a 500-video playlist keeps 201-500 instead of being cut to the 200 that were checked.
+// Returns '' for "the whole playlist", or null when every selected video is skipped.
+export function playlistItemsWithout(spec, { count = 0, skip = [] } = {}) {
+  const clean = normalizePlaylistItems(spec);
+  const drop = [...new Set(skip)].filter(n => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+  if (!drop.length) return clean;
+  const wanted = clean ? parseRanges(clean) : [[1, count > 0 ? count : PLAYLIST_END]];
+  const out = [];
+  for (const [a, b] of wanted) {
+    let lo = a;
+    for (const d of drop) {
+      if (d < lo || d > b) continue;
+      if (d > lo) out.push([lo, d - 1]);
+      lo = d + 1;
+    }
+    if (lo <= b) out.push([lo, b]);
+  }
+  return out.length ? formatRanges(mergeRanges(out)) : null;
 }

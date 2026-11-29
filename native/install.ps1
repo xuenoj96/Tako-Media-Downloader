@@ -61,6 +61,12 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)   # UTF-8 without BOM
 [IO.File]::WriteAllText("$here\config.json",
     (@{ ytdlp = $ytdlp; ffmpeg = $ffmpeg; deno = $deno; outDir = $outDir } | ConvertTo-Json), $utf8)
 
+# Deno may only read this folder and the download folder (to avoid overwriting files with the same name),
+# write browser cookies to .\cookies while yt-dlp runs, write in the download folder (only to remove a
+# half-written file when a conversion is cancelled or fails), and run yt-dlp, ffmpeg,
+# taskkill (for Cancel) and Explorer (for "show file").
+# chcp 65001 lets the batch file hold paths with any characters (e.g. accented user names); its output is
+# discarded because stdout carries the messages to the browser.
 $run = "$ytdlp,$ffmpeg,C:\Windows\System32\taskkill.exe,C:\Windows\explorer.exe"
 [IO.File]::WriteAllText("$here\host.bat",
     "@echo off`r`nchcp 65001 >nul`r`n`"$deno`" run --quiet --no-config --no-prompt --allow-read=`"$here,$outDir`" --allow-write=`"$here\cookies,$outDir`" --allow-run=`"$run`" `"%~dp0host.ts`"`r`n",

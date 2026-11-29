@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {
   classify, cookieUrlsFor, extFor, isPrivateHost, isYouTube,
-  normalizePlaylistItems, safeName, siteOf, wholeFileUrl, youtubePlaylist, ytdlpPage,
+  normalizePlaylistItems, parseRanges, playlistItemsWithout, PLAYLIST_END,
+  safeName, siteOf, wholeFileUrl, youtubePlaylist, ytdlpPage,
 } from '../media.js';
 
 Deno.test('classify distinguishes HLS, DASH, direct media files, and rejects segments or HTML', () => {
@@ -75,4 +76,27 @@ Deno.test('safeName and normalizePlaylistItems sanitize filenames and playlist r
   assert.equal(extFor('https://cdn.example.com/stream', 'audio/flac; charset=binary'), 'flac');
   assert.equal(normalizePlaylistItems(' 1 - 5 , 8, 10-12 '), '1-5,8,10-12');
   assert.equal(normalizePlaylistItems('1-5; rm -rf'), '');
+});
+
+Deno.test('parseRanges sorts, merges and fixes reversed ranges', () => {
+  assert.deepEqual(parseRanges('9-5,1-3,4,20'), [[1, 9], [20, 20]]);
+  assert.deepEqual(parseRanges('0-2'), [[1, 2]]);
+  assert.deepEqual(parseRanges('nope'), []);
+});
+
+Deno.test('playlistItemsWithout keeps videos past the 200 the helper listed', () => {
+  // Nothing to skip: the selection is passed through unchanged ('' = the whole playlist).
+  assert.equal(playlistItemsWithout('', { count: 500, skip: [] }), '');
+  assert.equal(playlistItemsWithout('5-9', { count: 500, skip: [] }), '5-9');
+  // 500 videos, only the first 200 known, two of them already downloaded: 201-500 must stay.
+  assert.equal(playlistItemsWithout('', { count: 500, skip: [4, 100] }), '1-3,5-99,101-500');
+  // Length unknown: open-ended up to PLAYLIST_END, which yt-dlp stops at the real end of.
+  assert.equal(playlistItemsWithout('', { count: 0, skip: [1] }), `2-${PLAYLIST_END}`);
+  // A selection reaching past the listed videos keeps its unlisted part.
+  assert.equal(playlistItemsWithout('150-300', { count: 500, skip: [150, 151, 200] }), '152-199,201-300');
+  // Everything selected is already downloaded.
+  assert.equal(playlistItemsWithout('1-3', { count: 500, skip: [1, 2, 3] }), null);
+  assert.equal(playlistItemsWithout('', { count: 2, skip: [1, 2] }), null);
+  // The result always passes the helper's --playlist-items check.
+  assert.match(playlistItemsWithout('', { count: 0, skip: [7] }), /^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/);
 });

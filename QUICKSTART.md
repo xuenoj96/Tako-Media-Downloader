@@ -10,10 +10,10 @@ Follow these 4 steps in order. It takes about 2 minutes.
 
 1. On the GitHub page, click **Releases** on the right (or [go to Releases](../../releases)).
 2. Under **Assets**, download the file that matches your system:
-   - **Windows (Chrome / Edge / Brave):** `Tako-Media-Downloader-v1.3.0-windows-chrome.zip`
-   - **macOS (Chrome / Edge / Brave):** `Tako-Media-Downloader-v1.3.0-macos-chrome.zip`
-   - **Linux (Chrome / Chromium / Brave):** `Tako-Media-Downloader-v1.3.0-linux-chrome.zip`
-   - **Firefox:** also grab `Tako-Media-Downloader-v1.3.0-firefox.xpi`
+   - **Windows (Chrome / Edge / Brave):** `Tako-Media-Downloader-v1.3.1-windows-chrome.zip`
+   - **macOS (Chrome / Edge / Brave):** `Tako-Media-Downloader-v1.3.1-macos-chrome.zip`
+   - **Linux (Chrome / Chromium / Brave):** `Tako-Media-Downloader-v1.3.1-linux-chrome.zip`
+   - **Firefox:** also grab `Tako-Media-Downloader-v1.3.1-firefox.xpi`
 3. Extract the `.zip` file somewhere permanent, like `Documents/Tako`.
 
 > ⚠️ Don't move or delete this folder later. Your browser needs it to stay where it is.
@@ -74,7 +74,7 @@ When it says **Helper installed**, you can close the terminal window.
   3. Click **Load unpacked** and choose your Tako folder (the one with `manifest.json` inside).
   4. Click the **puzzle piece** in the toolbar and **pin** Tako.
 - **Firefox (128+):**
-  - Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and pick the built `release/Tako-Media-Downloader-v1.3.0-firefox.xpi` (or copy `manifest.firefox.json` to `manifest.json` and pick it).
+  - Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and pick the built `release/Tako-Media-Downloader-v1.3.1-firefox.xpi` (or copy `manifest.firefox.json` to `manifest.json` and pick it).
 
 ---
 

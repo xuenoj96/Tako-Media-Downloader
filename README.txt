@@ -21,7 +21,7 @@ INSTALL (once)
     2. export PATH="$HOME/.deno/bin:$PATH" && chmod +x native/install.sh && ./native/install.sh
   Browser:
     - Chromium browsers: chrome://extensions -> Developer mode -> Load unpacked -> pick this folder.
-    - Firefox 128+: load Tako-Media-Downloader-v1.3.0-firefox.xpi (after installing your OS helper above).
+    - Firefox 128+: load Tako-Media-Downloader-v1.3.1-firefox.xpi (after installing your OS helper above).
   To remove the helper: install.ps1 -Uninstall (Windows) or ./native/install.sh --uninstall (macOS/Linux).
 
 USING IT

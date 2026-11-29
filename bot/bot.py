@@ -1196,7 +1196,7 @@ def build_client() -> TelegramClient:
             if not ALLOWED:  # first run: tell the owner which ID to put in config.json
                 await ev.reply(
                     f"This bot is private. Your Telegram user ID is {ev.sender_id}.\n"
-                    'Add it to "allowed_users" in bot\\config.json on the PC, then restart the bot.'
+                    f'Add it to "allowed_users" in {CFG_PATH}, then restart the bot.'
                 )
             return
         text = (ev.raw_text or "").strip()

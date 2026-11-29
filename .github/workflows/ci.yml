@@ -49,6 +49,8 @@ jobs:
   package:
     name: Build Release Archives
     needs: test
+    # Only for pushes to main and version tags: pull requests get tested but never get write access.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write

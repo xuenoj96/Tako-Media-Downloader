@@ -29,6 +29,7 @@ let cfg: HostConfig = { ytdlp: "yt-dlp", ffmpeg: "ffmpeg", deno: "", outDir: "."
 const TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
 const EXPLORER = "C:\\Windows\\explorer.exe";
 const ENV = { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" };
+// yt-dlp writes in the Windows code page unless told otherwise, which garbles non-English titles and file paths.
 const UTF8 = ["--encoding", "utf-8"];
 
 const INSTALL_CMD = IS_WIN ? "native\\install.ps1" : "./native/install.sh";
@@ -41,6 +42,7 @@ const UPGRADE_HINT = IS_WIN
 export const moved = (tool: string) =>
   `${tool} isn't where it was when the helper was installed (probably updated) — run ${INSTALL_CMD} again, then reload Tako.`;
 
+// yt-dlp needs a JavaScript runtime for YouTube; name Deno explicitly so it's found even when the browser's PATH is short.
 function jsRuntimeArgs(): string[] {
   return cfg.deno ? ["--js-runtimes", `deno:${cfg.deno}`] : [];
 }
@@ -122,6 +124,8 @@ export type Options = {
   playlist?: boolean; playlistItems?: string; archive?: boolean;
 };
 
+// Resolution first, then the codec that suits the container. (Filtering on the codec first would cap
+// YouTube at 1080p, the highest it offers in H.264; 1440p and 4K come as VP9/AV1, which MP4 can hold too.)
 export function formatArgs(f: Format = {}): string[] {
   if (f.kind === "audio") {
     if (f.container === "keep") return ["-f", "ba/b"];
@@ -144,6 +148,8 @@ export function formatArgs(f: Format = {}): string[] {
 }
 
 export const TIME = /^(\d{1,3}:)?(\d{1,2}:)?\d{1,2}(\.\d+)?$/;
+// Subtitle languages as yt-dlp patterns, e.g. "en.*,de". Not "all": YouTube offers dozens of tracks and
+// fetching every one of them gets rate-limited (HTTP 429).
 const LANGS = /^[A-Za-z0-9.*,_-]{1,100}$/;
 const PLAYLIST_ITEMS = /^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/;
 
@@ -169,6 +175,7 @@ export function optionArgs(f: Format = {}, o: Options = {}): string[] {
     out.push("--embed-metadata");
     if (f.kind !== "audio" && !hasSection && container !== "wav") out.push("--embed-chapters");
   }
+  // SponsorBlock: skipped when cutting a manual section (its timestamps wouldn't line up with the cut).
   const sb = o.sponsorblock;
   if (sb && sb !== "off" && !hasSection && container !== "keep") {
     const cats = sb === "default"
@@ -201,6 +208,8 @@ export function safeBase(name: string, max = 150) {
   return n || "video";
 }
 
+// An optional subfolder inside the download folder ("Videos" or "Videos/Courses"): every part made safe,
+// no "..", at most three levels.
 export function outDirFor(subfolder: unknown, baseDir = cfg.outDir, sep = SEP) {
   if (typeof subfolder !== "string" || !subfolder.trim()) return baseDir;
   const parts = subfolder.split(/[\\/]+/).map(p => p.trim()).filter(p => p && p !== "." && p !== "..").slice(0, 3).map(p => safeBase(p, 60));
@@ -210,6 +219,9 @@ export function outDirFor(subfolder: unknown, baseDir = cfg.outDir, sep = SEP) {
 const FINAL_EXTS = ["mp4", "webm", "mkv", "mp3", "m4a", "opus", "ogg", "flac", "wav", "mov", "aac"];
 const exists = async (p: string) => { try { await Deno.stat(p); return true; } catch (e) { if (e instanceof Deno.errors.NotFound) return false; throw e; } };
 
+// Never hand back an older file that happens to have the same name (e.g. the 1080p copy when 4K was asked for):
+// pick "name (1)", "name (2)", … like the browser does. Needs read access to the download folder; without it,
+// the name is used as is.
 async function freeBase(base: string, dir: string) {
   try {
     for (let n = 0; n < 1000; n++) {
@@ -234,6 +246,8 @@ export async function outputTemplate(name: unknown, dir: string, playlist: boole
 
 // ---------- browser cookies -> temporary Netscape cookie file ----------
 export type Cookie = { domain: string; hostOnly?: boolean; path?: string; secure?: boolean; expirationDate?: number; name: string; value: string; httpOnly?: boolean };
+// The extension sends the site's cookies from the browser (yt-dlp can't read Chrome's encrypted store itself).
+// Each run writes its own file in native/cookies and deletes it when yt-dlp is done.
 const COOKIE_DIR = new URL("./cookies/", import.meta.url);
 const activeJars = new Set<string>();
 
@@ -265,6 +279,8 @@ const dropFile = (p: string | null) => {
   return Deno.remove(p).catch(() => {});
 };
 
+// Files from runs that were killed before they could clean up. Other helpers may be running right now
+// with their own cookie files, so only files older than 6 hours are removed.
 async function sweepOldCookies() {
   try {
     for await (const f of Deno.readDir(COOKIE_DIR)) {
@@ -354,6 +370,7 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
   if (!(await ffmpegRuns())) return send({ type: "done", ok: false, error: moved("FFmpeg") });
 
   const playlist = !!options.playlist;
+  // No line breaks in a header value (they would start a new header).
   const ref = typeof referer === "string" ? referer.replace(/[\r\n]/g, "") : undefined;
   let refOrigin = "";
   if (isHttp(ref)) { try { refOrigin = new URL(ref!).origin; } catch { /* ignore */ } }
@@ -381,7 +398,7 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
       "--progress-template", "postprocess:POST|%(progress.status)s|%(progress.postprocessor)s",
       "--print", "after_move:FILE|%(filepath)s",
       ...(refOrigin ? ["--add-headers", `Referer:${ref}`, "--add-headers", `Origin:${refOrigin}`] : []),
-      "--", url,
+      "--", url, // "--" so a URL can never be read as an option
     ];
 
     cancelled = false;
@@ -423,6 +440,8 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
   }
 }
 
+// yt-dlp starts further processes (a second copy of itself on Windows, and ffmpeg); kill the whole tree,
+// not just the first process, or Cancel leaves ffmpeg running.
 async function killTree(p: Deno.ChildProcess) {
   if (IS_WIN) {
     await new Deno.Command(TASKKILL, { args: ["/PID", String(p.pid), "/T", "/F"], stdout: "null", stderr: "null" }).output()
@@ -503,6 +522,7 @@ async function runFfmpegJob(replyType: "remux" | "postprocess", path: unknown, f
     const suffix: string = n ? ` (${n})` : (`${stem}.${outExt}` === path ? " (cut)" : "");
     const target: string = `${stem}${suffix}.${outExt}`;
     if (target === path) continue;
+    // ffmpeg -n exits with code 0 even when it refuses to overwrite, so look first (where we may) and read what it says.
     if (await exists(target).catch(() => false)) continue;
     if (disconnected) return;
 
@@ -541,6 +561,7 @@ async function reveal(path: unknown) {
 
 // ---------- main loop ----------
 async function main() {
+  // A stray failure must never kill the helper while yt-dlp runs (it would leave yt-dlp orphaned).
   globalThis.addEventListener("unhandledrejection", e => e.preventDefault());
   cfg = JSON.parse(await Deno.readTextFile(new URL("./config.json", import.meta.url)));
   sweepOldCookies();
@@ -553,6 +574,7 @@ async function main() {
     else if (msg.action === "update") await guard(update(), "update");
     else if (msg.action === "info") guard(info(msg.url, msg.cookies, !!msg.playlist), "info");
     else if (msg.action === "download") {
+      // In the background, so "cancel" can still be read.
       download(msg).catch(e => { child = null; send({ type: "done", ok: false, error: String(e?.message || e) }); });
     } else if (msg.action === "remux") {
       guard(runFfmpegJob("remux", msg.path), "remux").finally(() => { remuxChild = null; });

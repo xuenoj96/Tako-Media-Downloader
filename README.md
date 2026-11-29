@@ -48,10 +48,10 @@ Pick the download for your operating system on [Releases](../../releases):
 
 | Operating System | Browser Download |
 | --- | --- |
-| **Windows** | `Tako-Media-Downloader-v1.3.0-windows-chrome.zip` (Chrome, Edge, Brave, Chromium, Vivaldi) |
-| **macOS** | `Tako-Media-Downloader-v1.3.0-macos-chrome.zip` (Chrome, Edge, Brave, Chromium, Vivaldi) |
-| **Linux** | `Tako-Media-Downloader-v1.3.0-linux-chrome.zip` (Chrome, Chromium, Brave, Edge, Vivaldi) |
-| **Firefox (any OS)** | `Tako-Media-Downloader-v1.3.0-firefox.xpi` (install alongside your OS zip's native helper) |
+| **Windows** | `Tako-Media-Downloader-v1.3.1-windows-chrome.zip` (Chrome, Edge, Brave, Chromium, Vivaldi) |
+| **macOS** | `Tako-Media-Downloader-v1.3.1-macos-chrome.zip` (Chrome, Edge, Brave, Chromium, Vivaldi) |
+| **Linux** | `Tako-Media-Downloader-v1.3.1-linux-chrome.zip` (Chrome, Chromium, Brave, Edge, Vivaldi) |
+| **Firefox (any OS)** | `Tako-Media-Downloader-v1.3.1-firefox.xpi` (install alongside your OS zip's native helper) |
 
 You need to do the setup below only once.
 
@@ -113,7 +113,7 @@ You need to do the setup below only once.
   3. Click **Load unpacked** and pick the Tako folder.
   4. Pin **Tako** in the toolbar.
 - **Firefox (128+):**
-  - Build the Firefox archive with `deno run --allow-read --allow-write scripts/package.ts` (creates `release/Tako-Media-Downloader-v1.3.0-firefox.xpi`), or temporarily load `manifest.firefox.json` (renamed/copied to `manifest.json`) via `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…**.
+  - Build the Firefox archive with `deno run --allow-read --allow-write scripts/package.ts` (creates `release/Tako-Media-Downloader-v1.3.1-firefox.xpi`), or temporarily load `manifest.firefox.json` (renamed/copied to `manifest.json`) via `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…**.
 
 ---
 

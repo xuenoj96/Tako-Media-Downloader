@@ -827,8 +827,14 @@ function settingsView() {
       const blobUrl = URL.createObjectURL(new Blob([r.text], { type: 'text/plain' }));
       await chrome.downloads.download({ url: blobUrl, filename: r.filename, conflictAction: 'uniquify', saveAs: true }).catch(() => {});
       setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
-      showToast(`Exported ${r.count} cookies`);
+      showToast(`Exported ${r.count} cookies — delete the file once the bot has it`);
     },
+  });
+  // The exported file is a working login (session cookies included): say so where the button is.
+  const exportCookiesNote = el('div', {
+    className: 'note',
+    textContent: 'This file is your login for this site: anyone who has it can use your account. '
+      + 'Give it only to your own bot, and delete it afterwards.',
   });
 
   const status = el('span', { className: 'status', textContent: 'Checking…' });
@@ -883,6 +889,7 @@ function settingsView() {
       el('label', { className: 'field' }, 'Embed title, artist & chapter metadata', metadata),
       el('label', { className: 'field' }, 'SponsorBlock (YouTube)', sponsorblock),
       exportCookiesBtn,
+      exportCookiesNote,
       el('div', { className: 'field' }, status, updateBtn)),
     el('div', { className: 'note', textContent: 'The Scraper / yt-dlp switch at the bottom is remembered per site.' }));
   checkHelper();
