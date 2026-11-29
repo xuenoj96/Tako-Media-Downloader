@@ -1,13 +1,15 @@
-// Panel UI (used as the toolbar popup and as the side panel).
+// Panel UI (used as the toolbar popup and as the side panel / Firefox sidebar).
 const SIDE = new URLSearchParams(location.search).has('side');
 if (SIDE) document.body.classList.add('side');
 
 const $ = id => document.getElementById(id);
 const listEl = $('list'), viewEl = $('view'), menuEl = $('menu');
+const IS_WIN = /Win/i.test(navigator.userAgent || '');
+const FIREFOX_SIDEBAR = globalThis.browser?.sidebarAction;
 
 // ---------- icons (static SVG paths) ----------
 const ICON = {
-  gear: 'M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.3-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z',
+  gear: 'M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0-2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.3-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z',
   clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7z',
   folder: 'M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z',
   trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z',
@@ -19,9 +21,12 @@ const ICON = {
   close: 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z',
   back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
   play: 'M8 5v14l11-7z',
+  pause: 'M6 5h4v14H6zm8 0h4v14h-4z',
   music: 'M12 3v10.6A4 4 0 1 0 14 17V7h4V3z',
   link: 'M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z',
   save: 'M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10z',
+  list: 'M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z',
+  cookie: 'M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zm-3 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm5 5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z',
 };
 function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -47,62 +52,148 @@ function fmtDur(s) {
 }
 const favicon = url => `/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
 
+const AUDIO_FORMATS = ['mp3', 'm4a', 'opus', 'flac', 'wav'];
+const VIDEO_CONTAINERS = ['mp4', 'webm', 'mkv'];
+const RANGE_RE = /^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/;
+
 // ---------- state ----------
 let tab = null;
 let items = [];
-let pageThumb = '';                 // og:image / poster of the page, for entries without their own thumbnail
+let pageThumb = '';
+let queuePaused = false;
 let settings = {
   saveAs: false, container: 'mp4', height: 1080, otherMode: 'scraper', ytdlpCookies: true, ytCookies: false,
-  subs: false, subLangs: 'en.*', thumbnail: true, sponsorblock: false, remuxTs: true, subfolder: '',
-  playlists: true, maxActive: 3, saveHistory: true, showOtherTabDownloads: true,
+  subs: false, subLangs: 'en.*', thumbnail: true, metadata: true, sponsorblock: 'off', remuxTs: true, subfolder: '',
+  playlists: true, skipHistoryDuplicates: false, maxActive: 3, saveHistory: true, showOtherTabDownloads: true,
 };
-let mode = 'scraper';               // 'scraper' | 'ytdlp' for the current site
-let locked = false;                 // YouTube: always yt-dlp
-const ui = new Map();               // itemId -> {name, choice, editing}
+let mode = 'scraper';
+let locked = false;
+const ui = new Map();               // itemId -> {name, choice, editing, clipping, preview, pickingPlaylist, playlistRange, skipDup}
 const jobsByItem = new Map();       // itemId -> latest job state
+
+// Fast lookup sets for "already in history" checks.
+const historyUrls = new Set();
+const historyYtIds = new Set();
+function syncHistoryIndex(list = []) {
+  historyUrls.clear();
+  historyYtIds.clear();
+  for (const h of list) {
+    if (!h?.url) continue;
+    historyUrls.add(h.url);
+    try {
+      const u = new URL(h.url);
+      const vid = u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/)?.[1]
+        || (u.hostname === 'youtu.be' ? u.pathname.slice(1).split('/')[0] : '');
+      if (vid) {
+        historyYtIds.add(vid);
+        historyUrls.add(`https://www.youtube.com/watch?v=${vid}`);
+      }
+    } catch { /* ignore */ }
+  }
+}
+function isInHistory(url, id = '') {
+  if (id && historyYtIds.has(id)) return true;
+  if (!url) return false;
+  if (historyUrls.has(url)) return true;
+  try {
+    const u = new URL(url);
+    const vid = u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/)?.[1]
+      || (u.hostname === 'youtu.be' ? u.pathname.slice(1).split('/')[0] : '');
+    if (vid && historyYtIds.has(vid)) return true;
+  } catch { /* ignore */ }
+  return false;
+}
 
 const uiFor = id => ui.get(id) || (ui.set(id, {}), ui.get(id));
 
+// ---------- playlist range helpers ----------
+function expandRanges(spec, maxCount) {
+  const clean = String(spec || '').replace(/\s+/g, '');
+  if (!RANGE_RE.test(clean)) return maxCount ? Array.from({ length: maxCount }, (_, i) => i + 1) : [];
+  const out = new Set();
+  for (const p of clean.split(',')) {
+    const [aS, bS] = p.split('-');
+    const a = Number(aS), b = bS !== undefined ? Number(bS) : a;
+    const lo = Math.max(1, Math.min(a, b)), hi = Math.min(maxCount || Math.max(a, b), Math.max(a, b));
+    for (let i = lo; i <= hi; i++) out.add(i);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+function compressRanges(nums) {
+  if (!nums.length) return '';
+  const sorted = [...new Set(nums)].sort((a, b) => a - b);
+  const parts = [];
+  let s = sorted[0], p = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === p + 1) { p = sorted[i]; continue; }
+    parts.push(s === p ? String(s) : `${s}-${p}`);
+    s = p = sorted[i];
+  }
+  parts.push(s === p ? String(s) : `${s}-${p}`);
+  return parts.join(',');
+}
+
 // ---------- format choices per entry ----------
-// A short size estimate for the quality box: " ~145MB", " ~1.2GB".
 const approx = b => !b ? '' : b >= 1e9 ? ` ~${(b / 1e9).toFixed(1)}GB` : ` ~${Math.max(1, Math.round(b / 1e6))}MB`;
 
 function choicesFor(item) {
   if (item.kind === 'ytdlp' || item.kind === 'dash') {
     const out = [];
-    // A playlist's videos differ, so offer the usual qualities (each video gets the closest one it has).
     const heights = item.playlist ? [0, 2160, 1440, 1080, 720, 480, 360] : (item.heights?.length ? item.heights : [0]);
     const sizes = item.sizes || {};
     const sizeFor = h => (h ? sizes[h] : Math.max(0, ...Object.values(sizes)));
     if (item.hasVideo !== false) {
-      for (const container of ['mp4', 'webm']) {
-        for (const h of heights) out.push({ label: `${container.toUpperCase()} ${h ? h + 'p' : 'best'}${approx(sizeFor(h))}`, ext: container, value: { kind: 'video', container, height: h } });
+      for (const container of VIDEO_CONTAINERS) {
+        for (const h of heights) {
+          out.push({
+            label: `${container.toUpperCase()} ${h ? h + 'p' : 'best'}${approx(sizeFor(h))}`,
+            ext: container,
+            value: { kind: 'video', container, height: h },
+          });
+        }
       }
     }
-    out.push({ label: `MP3 audio${approx(item.duration ? item.duration * 32000 : 0)}`, ext: 'mp3', value: { kind: 'audio', container: 'mp3' } }); // ~256 kbit/s
+    out.push({ label: `MP3 audio${approx(item.duration ? item.duration * 32000 : 0)}`, ext: 'mp3', value: { kind: 'audio', container: 'mp3' } });
     out.push({ label: `M4A audio${approx(item.audioSize)}`, ext: 'm4a', value: { kind: 'audio', container: 'm4a' } });
+    out.push({ label: `OPUS audio${approx(item.audioSize)}`, ext: 'opus', value: { kind: 'audio', container: 'opus' } });
+    out.push({ label: 'FLAC audio', ext: 'flac', value: { kind: 'audio', container: 'flac' } });
+    out.push({ label: 'WAV audio', ext: 'wav', value: { kind: 'audio', container: 'wav' } });
     return out;
   }
   if (item.kind === 'hls') {
-    if (!item.variants?.length) return [{ label: 'HLS', ext: '', value: {} }];
-    return item.variants.map(v => ({
-      // Qualities whose sound is a separate stream are fetched and merged by yt-dlp.
-      label: `HLS ${v.height ? v.height + 'p' : Math.round(v.bandwidth / 1000) + 'k'}${approx(v.bandwidth && item.duration ? v.bandwidth * item.duration / 8 : 0)}${v.separateAudio ? ' +audio' : ''}`,
-      ext: '', value: { variantUrl: v.url, height: v.height || 0, separateAudio: !!v.separateAudio },
-    }));
+    const out = !item.variants?.length
+      ? [{ label: 'HLS', ext: '', value: {} }]
+      : item.variants.map(v => ({
+        label: `HLS ${v.height ? v.height + 'p' : Math.round(v.bandwidth / 1000) + 'k'}${approx(v.bandwidth && item.duration ? v.bandwidth * item.duration / 8 : 0)}${v.separateAudio ? ' +audio' : ''}`,
+        ext: '', value: { variantUrl: v.url, height: v.height || 0, separateAudio: !!v.separateAudio },
+      }));
+    if (!item.live) {
+      out.push({ label: `MP3 audio${approx(item.duration ? item.duration * 32000 : 0)}`, ext: 'mp3', value: { kind: 'audio', container: 'mp3' } });
+      out.push({ label: 'M4A audio', ext: 'm4a', value: { kind: 'audio', container: 'm4a' } });
+    }
+    return out;
   }
-  return [{ label: [(item.ext || '').toUpperCase(), fmtSize(item.size)].filter(Boolean).join(' '), ext: item.ext, value: {} }];
+  const out = [{ label: [(item.ext || '').toUpperCase(), fmtSize(item.size)].filter(Boolean).join(' '), ext: item.ext, value: {} }];
+  if (!isAudioFile(item)) {
+    out.push({ label: 'MP3 audio', ext: 'mp3', value: { kind: 'audio', container: 'mp3' } });
+    out.push({ label: 'M4A audio', ext: 'm4a', value: { kind: 'audio', container: 'm4a' } });
+  }
+  return out;
 }
 
-// Pick the entry's default: the settings' container at the highest quality not above the preferred height.
-// HLS qualities (sorted highest first) follow only the preferred height, like defaultChoiceFor in background.js.
 function defaultChoice(choices) {
+  if (AUDIO_FORMATS.includes(settings.container)) {
+    const aud = choices.findIndex(c => c.ext === settings.container);
+    if (aud >= 0) return aud;
+    const mp3 = choices.findIndex(c => c.ext === 'mp3');
+    if (mp3 >= 0) return mp3;
+  }
   const hls = choices.map((c, i) => [c, i]).filter(([c]) => c.value.variantUrl);
   if (hls.length) {
     const fit = hls.find(([c]) => !settings.height || !c.value.height || c.value.height <= settings.height);
     return (fit || hls.at(-1))[1];
   }
-  if (settings.container === 'mp3') return choices.findIndex(c => c.ext === 'mp3');
   const same = choices.map((c, i) => [c, i]).filter(([c]) => c.ext === settings.container && c.value.kind === 'video');
   if (!same.length) return 0;
   const fit = same.find(([c]) => !settings.height || !c.value.height || c.value.height <= settings.height);
@@ -111,14 +202,12 @@ function defaultChoice(choices) {
 
 const TAGS = { ytdlp: 'YT-DLP', hls: 'HLS', dash: 'DASH', file: 'FILE' };
 const tagFor = item => (item.playlist ? 'PLAYLIST' : TAGS[item.kind]);
-const isBusy = job => job && ['starting', 'running', 'queued'].includes(job.state);
+const isBusy = job => job && ['starting', 'running', 'paused', 'queued'].includes(job.state);
 const isAudioFile = item => /^(mp3|m4a|aac|ogg|oga|opus|flac|wav|weba)$/i.test(item.ext || '') || /^audio\//i.test(item.ctype || '');
 const choiceIndexFor = (st, choices) => (st.userPicked && st.choice != null && st.choice < choices.length)
   ? st.choice : Math.max(0, defaultChoice(choices));
 
 // ---------- rendering ----------
-// The mode decides what comes first: Scraper lists what was found in the page and its traffic, yt-dlp lists the
-// yt-dlp entry. Whatever the other mode found stays available below, under "Also found on this page".
 const primary = () => items.filter(i => (i.kind === 'ytdlp') === (mode === 'ytdlp'));
 const secondary = () => items.filter(i => (i.kind === 'ytdlp') !== (mode === 'ytdlp'));
 
@@ -126,10 +215,28 @@ function render() {
   paintMode();
   listEl.replaceChildren();
   const shown = primary(), more = secondary();
+
+  // Queue control bar whenever jobs are queued or the queue is paused.
+  const queuedJobs = [...jobsByItem.values()].filter(j => j.state === 'queued');
+  if (queuedJobs.length || queuePaused) {
+    listEl.append(el('div', { className: 'queue-bar' },
+      el('span', { textContent: queuePaused ? `Queue paused (${queuedJobs.length} waiting)` : `${queuedJobs.length} in queue` }),
+      el('button', {
+        className: 'link',
+        textContent: queuePaused ? 'Resume queue' : 'Pause queue',
+        onclick: async () => {
+          queuePaused = !queuePaused;
+          render();
+          const r = await send({ type: 'setQueuePaused', paused: queuePaused }).catch(() => null);
+          if (r && typeof r.queuePaused === 'boolean') { queuePaused = r.queuePaused; render(); }
+        },
+      })));
+  }
+
   if (!shown.length && !more.length) {
     const empty = el('div', { className: 'empty-state' }, el('img', { className: 'empty-logo', src: 'icons/icon48.png', alt: '' }));
     if (mode === 'ytdlp') {
-      empty.append(el('div', { textContent: locked ? 'Open a YouTube video to download it.' : 'Nothing for yt-dlp on this page.' }),
+      empty.append(el('div', { textContent: locked ? 'Open a YouTube video or playlist to download it.' : 'Nothing for yt-dlp on this page.' }),
         el('div', { className: 'empty-actions' },
           el('button', { className: 'link', textContent: 'Paste URL', onclick: openPasteBar })));
     } else {
@@ -144,15 +251,27 @@ function render() {
     }
     listEl.append(empty);
   }
-  // Several videos on one page (courses, feeds): one click for all of them; the queue paces them.
+
+  // Multi-video bulk bar with duplicate awareness.
   const downloadable = shown.filter(i => !i.encrypted && !i.playlist);
   if (downloadable.length >= 2) {
-    const ready = downloadable.filter(i => !isBusy(jobsByItem.get(i.id)) && jobsByItem.get(i.id)?.state !== 'done');
+    const unstarted = downloadable.filter(i => !isBusy(jobsByItem.get(i.id)) && jobsByItem.get(i.id)?.state !== 'done');
+    const fresh = settings.skipHistoryDuplicates ? unstarted.filter(i => !isInHistory(i.url)) : unstarted;
+    const skippedCount = unstarted.length - fresh.length;
+    const targets = fresh.length ? fresh : unstarted;
+    const btnLabel = !unstarted.length
+      ? 'All started'
+      : fresh.length && skippedCount > 0
+      ? `Download new (${fresh.length})`
+      : `Download all (${targets.length})`;
     listEl.append(el('div', { className: 'bulk' },
-      el('span', { textContent: `${downloadable.length} videos on this page` }),
-      el('button', { className: 'link', textContent: ready.length ? `Download all (${ready.length})` : 'All started', disabled: !ready.length,
-        onclick: () => { ready.forEach(i => startDownload(i)); render(); } })));
+      el('span', { textContent: `${downloadable.length} videos on this page${skippedCount > 0 ? ` · ${skippedCount} in history` : ''}` }),
+      el('button', {
+        className: 'link', textContent: btnLabel, disabled: !targets.length,
+        onclick: () => { targets.forEach(i => startDownload(i)); render(); },
+      })));
   }
+
   for (const item of shown) listEl.append(card(item));
   if (more.length) {
     listEl.append(el('div', { className: 'section-head', textContent: mode === 'ytdlp' ? 'Also found on this page' : 'From yt-dlp' }));
@@ -188,6 +307,100 @@ function paintMode() {
   }
 }
 
+function renderPlaylistPicker(item, st) {
+  const entries = item.entries || [];
+  const total = item.count || entries.length || 0;
+  const skipDup = st.skipDup ?? settings.skipHistoryDuplicates;
+  const defaultPlaceholder = total ? `1-${total} (all)` : 'e.g. 1-10, 15';
+  const rangeIn = el('input', {
+    className: 'pl-range',
+    placeholder: st.playlistNone ? 'Select videos…' : defaultPlaceholder,
+    value: st.playlistRange || '',
+    title: 'Video numbers or ranges, e.g. 1-10 or 1,3,5-8 (empty = all)',
+  });
+  const selectedSet = () => {
+    if (st.playlistNone) return new Set();
+    const raw = (st.playlistRange || '').trim();
+    if (!raw) return new Set(entries.map(e => e.index));
+    return new Set(expandRanges(raw, Math.max(total, entries.length)));
+  };
+
+  let listBox = null;
+  const syncCheckboxes = () => {
+    if (!listBox) return;
+    const sel = selectedSet();
+    for (const cb of listBox.querySelectorAll('input[type="checkbox"]')) {
+      cb.checked = sel.has(Number(cb.dataset.idx));
+    }
+  };
+
+  rangeIn.oninput = () => {
+    st.playlistNone = false;
+    rangeIn.placeholder = defaultPlaceholder;
+    st.playlistRange = rangeIn.value;
+    const clean = rangeIn.value.replace(/\s+/g, '');
+    rangeIn.classList.toggle('bad', !!clean && !RANGE_RE.test(clean));
+    syncCheckboxes();
+  };
+
+  const setIndices = indices => {
+    if (!indices.length) {
+      st.playlistNone = true;
+      st.playlistRange = '';
+      rangeIn.value = '';
+      rangeIn.placeholder = 'Select videos…';
+      rangeIn.classList.remove('bad');
+      syncCheckboxes();
+      return;
+    }
+    st.playlistNone = false;
+    rangeIn.placeholder = defaultPlaceholder;
+    const allCount = Math.max(entries.length, total);
+    st.playlistRange = (indices.length === allCount && indices[0] === 1 && indices.at(-1) === allCount)
+      ? ''
+      : compressRanges(indices);
+    rangeIn.value = st.playlistRange;
+    rangeIn.classList.remove('bad');
+    syncCheckboxes();
+  };
+
+  const skipBox = el('input', { type: 'checkbox', checked: skipDup });
+  skipBox.onchange = () => { st.skipDup = skipBox.checked; };
+
+  const head = el('div', { className: 'pl-head' },
+    'Items:', rangeIn,
+    entries.length ? el('button', { className: 'link', textContent: 'All', onclick: () => setIndices(entries.map(e => e.index)) }) : null,
+    entries.length ? el('button', { className: 'link', textContent: 'None', onclick: () => setIndices([]) }) : null,
+    entries.length && entries.some(e => isInHistory(e.url, e.id))
+      ? el('button', { className: 'link', textContent: 'New only', onclick: () => setIndices(entries.filter(e => !isInHistory(e.url, e.id)).map(e => e.index)) })
+      : null,
+    el('button', { className: 'link', textContent: 'Close', onclick: () => { st.pickingPlaylist = false; render(); } }));
+
+  const dupRow = el('label', { className: 'pl-dup' }, skipBox, 'Skip videos already in download history');
+
+  if (entries.length) {
+    const sel = selectedSet();
+    listBox = el('div', { className: 'pl-list' }, ...entries.map(e => {
+      const cb = el('input', { type: 'checkbox', checked: sel.has(e.index) });
+      cb.dataset.idx = String(e.index);
+      cb.onchange = () => {
+        const cur = selectedSet();
+        if (cb.checked) cur.add(e.index); else cur.delete(e.index);
+        setIndices([...cur].sort((a, b) => a - b));
+      };
+      const saved = isInHistory(e.url, e.id);
+      return el('label', { className: 'pl-row' + (saved ? ' saved' : '') },
+        cb,
+        el('span', { className: 'pl-idx', textContent: String(e.index).padStart(2, '0') }),
+        el('span', { className: 'pl-t', textContent: e.title, title: e.title }),
+        saved ? el('span', { className: 'pl-saved', textContent: 'saved' }) : null,
+        e.duration ? el('span', { className: 'pl-dur', textContent: fmtDur(e.duration) }) : null);
+    }));
+  }
+
+  return el('div', { className: 'pl-picker' }, head, dupRow, listBox);
+}
+
 function card(item) {
   const st = uiFor(item.id);
   const choices = choicesFor(item);
@@ -195,7 +408,6 @@ function card(item) {
   const choice = choices[choiceIdx];
   const name = st.name ?? item.title;
 
-  // thumbnail: only web or inline images, shown as an <img>; if it fails to load, the plain icon takes its place
   const thumbUrl = [item.thumbnail, pageThumb].find(u => /^(https?:|data:image\/)/i.test(u || '')) || '';
   const fallbackIcon = () => icon(isAudioFile(item) ? 'music' : 'play');
   const thumb = el('div', { className: 'thumb' + (thumbUrl ? '' : ' empty') });
@@ -206,11 +418,14 @@ function card(item) {
   } else {
     thumb.append(fallbackIcon());
   }
-  thumb.append(el('div', { className: 'badges' },
-    el('img', { src: favicon(item.pageUrl || item.url), alt: '' }),
-    item.live ? el('span', { textContent: 'LIVE' }) : (item.duration ? el('span', { textContent: fmtDur(item.duration) }) : null)));
+  const badges = el('div', { className: 'badges' });
+  const favImg = el('img', { src: favicon(item.pageUrl || item.url), alt: '' });
+  favImg.onerror = () => { favImg.remove(); if (!badges.children.length) badges.remove(); };
+  badges.append(favImg);
+  if (item.live) badges.append(el('span', { textContent: 'LIVE' }));
+  else if (item.duration) badges.append(el('span', { textContent: fmtDur(item.duration) }));
+  thumb.append(badges);
 
-  // title (editable)
   const top = el('div', { className: 'top' }, el('span', { className: 'tag', textContent: tagFor(item) }));
   if (st.editing) {
     const input = el('input', { className: 'title-input', value: name });
@@ -220,32 +435,42 @@ function card(item) {
     top.append(input);
     queueMicrotask(() => { input.focus(); input.select(); });
   } else {
-    // A playlist is saved as a folder of numbered files.
     top.append(el('span', { className: 'title', title: item.url, textContent: item.playlist ? `${name}/` : name + (choice.ext ? '.' + choice.ext : '') }));
   }
 
   const x = el('button', { className: 'x', title: 'Remove from list', onclick: () => send({ type: 'remove', tabId: tab.id, itemId: item.id }) }, icon('close'));
 
-  // notes (loading / errors / warnings)
+  // notes (loading / errors / warnings / playlist info / history indicator)
   let note = null;
-  if (item.kind === 'ytdlp' && item.infoState === 'loading') note = el('div', { className: 'note', textContent: item.playlist ? 'Reading the playlist…' : 'Reading available qualities…' });
+  if (item.kind === 'ytdlp' && item.infoState === 'loading') {
+    note = el('div', { className: 'note', textContent: item.playlist ? 'Reading the playlist…' : 'Reading available qualities…' });
+  }
   if (item.playlist && item.infoState === 'ready') {
-    note = el('div', { className: 'note', textContent: `Whole playlist · ${item.count || '?'} video${item.count === 1 ? '' : 's'}${item.uploader ? ` · ${item.uploader}` : ''} · saved into a folder` });
+    const rangeTxt = (st.playlistRange || '').trim();
+    note = el('div', { className: 'note' },
+      `${rangeTxt ? `Items ${rangeTxt}` : 'Whole playlist'} · ${item.count || '?'} video${item.count === 1 ? '' : 's'}${item.uploader ? ` · ${item.uploader}` : ''} · `,
+      el('a', { textContent: st.pickingPlaylist ? 'Hide picker' : 'Pick videos…', onclick: () => { st.pickingPlaylist = !st.pickingPlaylist; render(); } }));
   }
   if (item.kind === 'ytdlp' && item.infoState === 'error') {
     note = el('div', { className: 'note err' }, item.infoError + ' ',
       OUTDATED.test(item.infoError) ? updateLink() : null, OUTDATED.test(item.infoError) ? ' · ' : null,
+      item.needsCookies ? el('a', { textContent: 'Retry with cookies', onclick: () => send({ type: 'retryInfo', tabId: tab.id, itemId: item.id, forceCookies: true }) }) : null,
+      item.needsCookies ? ' · ' : null,
       el('a', { textContent: 'Retry', onclick: () => send({ type: 'retryInfo', tabId: tab.id, itemId: item.id }) }));
   }
   if (item.kind === 'hls' && item.live) note = el('div', { className: 'note', textContent: 'Live stream — saves the part that’s available right now.' });
   if (item.encryption === 'aes-128') note = el('div', { className: 'note', textContent: 'AES-128 encrypted — decrypted while downloading.' });
   if (item.encrypted) note = el('div', { className: 'note err', textContent: 'DRM-protected (Widevine / PlayReady / FairPlay) — can’t be downloaded.' });
-  if (item.kind === 'dash' && !item.encrypted) note = el('div', { className: 'note', textContent: 'Separate video and audio streams — joined with yt-dlp.' });
+  if (item.kind === 'dash' && !item.encrypted) {
+    note = el('div', { className: 'note', textContent: item.live ? 'Live DASH stream — joined with yt-dlp.' : 'MPEG-DASH stream — video and audio joined with yt-dlp.' });
+  }
   if (item.kind === 'ytdlp' && item.infoState === 'error' && !locked) {
     note.append(' · ', el('a', { textContent: 'Use Scraper instead', onclick: () => setMode('scraper') }));
   }
+  if (!note && !item.playlist && isInHistory(item.url)) {
+    note = el('div', { className: 'note', textContent: 'Already in download history' });
+  }
 
-  // actions
   const select = el('select', { title: 'Format and quality' });
   choices.forEach((c, i) => select.append(el('option', { value: i, textContent: c.label, selected: i === choiceIdx })));
   select.onchange = () => { st.choice = Number(select.value); st.userPicked = true; render(); };
@@ -261,7 +486,6 @@ function card(item) {
     el('label', { className: 'fmt' }, select),
     el('div', { className: 'split' }, dl, more));
 
-  // "Download a section": From / To, cut by yt-dlp (lands on the nearest keyframe, so it can be a second or two wider).
   let clip = null;
   if (st.clipping) {
     const from = el('input', { className: 'time', placeholder: '0:00', value: st.from || '', title: 'Start (e.g. 1:20 or 1:02:05)' });
@@ -283,7 +507,8 @@ function card(item) {
       el('button', { className: 'link', textContent: 'Close', onclick: () => { st.clipping = false; render(); } }));
   }
 
-  // Quick look before downloading (plain files only; the browser can't play HLS/DASH by itself).
+  const plPicker = item.playlist && st.pickingPlaylist ? renderPlaylistPicker(item, st) : null;
+
   const preview = st.preview && item.kind === 'file'
     ? (isAudioFile(item)
       ? el('audio', { className: 'preview preview-audio', src: item.url, controls: true, autoplay: true, preload: 'metadata' })
@@ -291,8 +516,8 @@ function card(item) {
     : null;
 
   const prog = el('div', { className: 'prog', hidden: true });
-  const node = el('div', { className: 'card' + (preview ? ' with-preview' : '') }, thumb,
-    el('div', { className: 'body' }, top, note, actions, clip, prog, preview), x);
+  const node = el('div', { className: 'card' + ((preview || plPicker) ? ' with-preview' : '') }, thumb,
+    el('div', { className: 'body' }, top, note, actions, clip, plPicker, prog, preview), x);
   node.dataset.id = item.id;
   paintJob(node, item.id);
   return node;
@@ -311,15 +536,25 @@ function paintJob(node, itemId) {
   } else if (job.state === 'error') {
     prog.append(el('span', { className: 'txt', textContent: job.text, title: job.text }));
     if (OUTDATED.test(job.text || '')) prog.append(updateLink());
+    if (job.needsCookies && job.jobId && job.canRetry) {
+      prog.append(el('button', { className: 'link', textContent: 'Retry with cookies', onclick: () => retryJob(itemId, job.jobId, true) }));
+    }
+    if (job.jobId && job.canRetry && job.text !== 'Cancelled') {
+      prog.append(el('button', { className: 'link', textContent: 'Retry', onclick: () => retryJob(itemId, job.jobId, false) }));
+    }
   } else {
     const indet = job.state === 'starting' || (job.state === 'running' && (!job.percent || job.percent >= 100));
     const bar = el('div', { className: 'bar' + (indet ? ' indet' : '') }, el('i'));
     bar.firstChild.style.width = `${Math.max(2, Math.min(100, job.percent || 0))}%`;
     const pct = job.percent && job.percent < 100 ? `${job.percent.toFixed(0)}%` : '';
     const text = [pct, job.text].filter(Boolean).join(' · ') || (job.percent ? `${job.percent.toFixed(0)}%` : '');
-    prog.append(bar,
-      el('span', { className: 'txt', textContent: text, title: text }), // hover shows the whole note when it's cut off
-      el('button', { className: 'cancel', title: 'Cancel', onclick: () => send({ type: 'cancel', jobId: job.jobId }) }, icon('close')));
+    prog.append(bar, el('span', { className: 'txt', textContent: text, title: text }));
+    if (job.canPause && job.state === 'running') {
+      prog.append(el('button', { className: 'cancel', title: 'Pause', onclick: () => send({ type: 'pauseJob', jobId: job.jobId }) }, icon('pause')));
+    } else if (job.canPause && job.state === 'paused') {
+      prog.append(el('button', { className: 'cancel', title: 'Resume', onclick: () => send({ type: 'resumeJob', jobId: job.jobId }) }, icon('play')));
+    }
+    prog.append(el('button', { className: 'cancel', title: 'Cancel', onclick: () => send({ type: 'cancel', jobId: job.jobId }) }, icon('close')));
   }
   const dl = node.querySelector('.dl');
   const item = items.find(i => i.id === itemId);
@@ -329,10 +564,8 @@ function paintJob(node, itemId) {
 // ---------- actions ----------
 const send = msg => chrome.runtime.sendMessage(msg);
 
-// Errors that a newer yt-dlp usually fixes (see ytdlpError in background.js) get a one-click update right there.
-// The state lives here, not in the link, so redraws during the minute-long update don't lose it.
 const OUTDATED = /yt-dlp may be out of date/;
-let ytdlpUpdate = null; // {busy: true} while updating, then {text}
+let ytdlpUpdate = null;
 function updateLink() {
   if (ytdlpUpdate) return el('span', { textContent: ytdlpUpdate.busy ? 'Updating yt-dlp…' : ytdlpUpdate.text });
   return el('a', { textContent: 'Update yt-dlp', onclick: async () => {
@@ -344,16 +577,44 @@ function updateLink() {
   } });
 }
 
+async function retryJob(itemId, jobId, forceCookies = false) {
+  const prev = jobsByItem.get(itemId);
+  if (prev) jobsByItem.set(itemId, { ...prev, state: 'starting', text: 'Retrying…', percent: 0 });
+  refreshCard(itemId);
+  const res = await send({ type: 'retryJob', jobId, forceCookies }).catch(e => ({ error: e.message }));
+  if (res?.error) jobsByItem.set(itemId, { ...jobsByItem.get(itemId), state: 'error', text: res.error });
+  else if (res?.jobId) jobsByItem.set(itemId, { ...jobsByItem.get(itemId), jobId: res.jobId });
+  refreshCard(itemId);
+}
+
 async function startDownload(item, overrides = {}) {
   const st = uiFor(item.id);
   const choices = choicesFor(item);
   const choice = overrides.choice || choices[choiceIndexFor(st, choices)] || choices[0];
+  if (item.playlist && st.playlistNone) {
+    st.pickingPlaylist = true;
+    render();
+    showToast('Pick at least one video to download');
+    return;
+  }
+  const playlistRange = (st.playlistRange || '').replace(/\s+/g, '');
+  if (item.playlist && playlistRange && !RANGE_RE.test(playlistRange)) {
+    st.pickingPlaylist = true;
+    render();
+    showToast('Invalid playlist range (use e.g. 1-10 or 1,3,5)');
+    return;
+  }
   jobsByItem.set(item.id, { itemId: item.id, tabId: tab?.id, title: st.name ?? item.title, url: item.url, state: 'starting', text: 'Starting…', percent: 0 });
   refreshCard(item.id);
   const res = await send({
     type: 'download', tabId: tab.id, itemId: item.id, choice: choice.value,
     name: overrides.section ? `${st.name ?? item.title} (${[overrides.section.start, overrides.section.end].join('-').replace(/:/g, '.')})` : (st.name ?? item.title),
-    saveAs: overrides.saveAs ?? settings.saveAs, engine: overrides.engine, section: overrides.section,
+    saveAs: overrides.saveAs ?? settings.saveAs,
+    engine: overrides.engine,
+    section: overrides.section,
+    playlistItems: item.playlist ? playlistRange : '',
+    skipDuplicates: item.playlist ? (st.skipDup ?? settings.skipHistoryDuplicates) : undefined,
+    forceCookies: !!overrides.forceCookies,
   });
   if (res?.error) jobsByItem.set(item.id, { ...jobsByItem.get(item.id), state: 'error', text: res.error });
   else jobsByItem.set(item.id, { ...jobsByItem.get(item.id), jobId: res.jobId });
@@ -403,14 +664,26 @@ function openItemMenu(e, item) {
   const entries = [];
   if (!busy) {
     entries.push(['download', 'Download', () => startDownload(item)]);
+    if (item.playlist) {
+      entries.push(['list', uiFor(item.id).pickingPlaylist ? 'Hide video picker' : 'Pick videos / range…', () => {
+        const s = uiFor(item.id);
+        s.pickingPlaylist = !s.pickingPlaylist;
+        render();
+      }]);
+    }
     if (item.kind === 'file' || item.kind === 'hls') {
       entries.push(['save', 'Save as…', () => startDownload(item, { saveAs: true })]);
       entries.push(['download', 'Download with yt-dlp', () => startDownload(item, { engine: 'ytdlp' })]);
     }
-    if (item.kind === 'ytdlp' || item.kind === 'dash') {
+    if (!isAudioFile(item) && !item.live) {
       entries.push(['music', 'Download audio only (MP3)', () => startDownload(item, { choice: { value: { kind: 'audio', container: 'mp3' } } })]);
     }
-    if (!item.live && !item.playlist) entries.push(['clock', 'Download a section…', () => { uiFor(item.id).clipping = true; render(); }]);
+    if ((item.kind === 'ytdlp' || item.kind === 'dash') && (!settings.ytdlpCookies || (locked && !settings.ytCookies))) {
+      entries.push(['cookie', 'Download with my cookies', () => startDownload(item, { forceCookies: true })]);
+    }
+    if (!item.live && !item.playlist) {
+      entries.push(['clock', 'Download a section…', () => { uiFor(item.id).clipping = true; render(); }]);
+    }
   }
   if (item.kind === 'file') {
     entries.push(['play', uiFor(item.id).preview ? 'Hide preview' : 'Preview', async () => {
@@ -455,7 +728,6 @@ async function openPasteBar() {
   pasteBar.replaceChildren(input, addBtn, closeBtn);
   pasteBar.hidden = false;
   input.focus();
-  // Pre-fill from clipboard if it already holds an http(s) URL.
   try {
     const clip = (await navigator.clipboard.readText()).trim();
     if (/^https?:\/\/\S+$/i.test(clip) && !input.value && !pasteBar.hidden) {
@@ -466,7 +738,7 @@ async function openPasteBar() {
 }
 
 // ---------- views: settings / history / help ----------
-let activeView = null; // 'settings' | 'history' | 'help' | null
+let activeView = null;
 const VIEW_BTNS = { settings: 'btnSettings', history: 'btnHistory', help: 'btnHelp' };
 function paintViewBtns() {
   for (const [k, id] of Object.entries(VIEW_BTNS)) $(id).classList.toggle('on', activeView === k);
@@ -485,18 +757,30 @@ function settingsView() {
   activeView = 'settings';
   const saveAs = el('input', { type: 'checkbox', checked: settings.saveAs });
   const container = el('select');
-  for (const [v, l] of [['mp4', 'MP4'], ['webm', 'WEBM'], ['mp3', 'MP3 (audio)']]) container.append(el('option', { value: v, textContent: l, selected: settings.container === v }));
+  for (const [v, l] of [
+    ['mp4', 'MP4 (video)'], ['webm', 'WEBM (video)'], ['mkv', 'MKV (video)'],
+    ['mp3', 'MP3 (audio)'], ['m4a', 'M4A (audio)'], ['opus', 'OPUS (audio)'], ['flac', 'FLAC (audio)'], ['wav', 'WAV (audio)'],
+  ]) container.append(el('option', { value: v, textContent: l, selected: settings.container === v }));
+
   const height = el('select');
   for (const h of [0, 2160, 1440, 1080, 720, 480, 360]) height.append(el('option', { value: h, textContent: h ? `${h}p` : 'Best available', selected: settings.height === h }));
   const otherMode = el('select');
-  for (const [v, l] of [['scraper', 'Scraper (Chrome + cookies)'], ['ytdlp', 'yt-dlp']]) otherMode.append(el('option', { value: v, textContent: l, selected: settings.otherMode === v }));
+  for (const [v, l] of [['scraper', 'Scraper (browser + cookies)'], ['ytdlp', 'yt-dlp']]) otherMode.append(el('option', { value: v, textContent: l, selected: settings.otherMode === v }));
+
+  const sbVal = settings.sponsorblock === true ? 'sponsor' : (!settings.sponsorblock ? 'off' : settings.sponsorblock);
+  const sponsorblock = el('select');
+  for (const [v, l] of [['off', 'Off'], ['sponsor', 'Sponsors only'], ['default', 'Sponsors + intros/outros/promos']]) {
+    sponsorblock.append(el('option', { value: v, textContent: l, selected: sbVal === v }));
+  }
+
   const box = checked => el('input', { type: 'checkbox', checked: !!checked });
   const cookies = box(settings.ytdlpCookies), ytCookies = box(settings.ytCookies), subs = box(settings.subs),
-    thumbnail = box(settings.thumbnail), remuxTs = box(settings.remuxTs), sponsorblock = box(settings.sponsorblock),
-    playlists = box(settings.playlists), neverSaveHistory = box(settings.saveHistory === false),
+    thumbnail = box(settings.thumbnail), metadata = box(settings.metadata !== false), remuxTs = box(settings.remuxTs),
+    playlists = box(settings.playlists), skipHistoryDuplicates = box(settings.skipHistoryDuplicates),
+    neverSaveHistory = box(settings.saveHistory === false),
     showOtherTabDownloads = box(settings.showOtherTabDownloads !== false);
   const subLangs = el('input', { className: 'text-in', value: settings.subLangs || 'en.*', placeholder: 'en.*', title: 'Languages, comma-separated (yt-dlp patterns), e.g. en.*,de,fr' });
-  const subfolder = el('input', { className: 'text-in', value: settings.subfolder || '', placeholder: '(none)', title: 'A folder inside Downloads, e.g. Videos or Videos\\Courses' });
+  const subfolder = el('input', { className: 'text-in', value: settings.subfolder || '', placeholder: '(none)', title: 'A folder inside Downloads, e.g. Videos or Videos/Courses' });
   const maxActive = el('select');
   for (const n of [1, 2, 3, 4, 5]) maxActive.append(el('option', { value: n, textContent: String(n), selected: (settings.maxActive || 3) === n }));
   const sync = () => { ytCookies.disabled = !cookies.checked; subLangs.disabled = !subs.checked; };
@@ -508,8 +792,11 @@ function settingsView() {
     subLangs.classList.toggle('bad', !!langs && !/^[A-Za-z0-9.*,_-]{1,100}$/.test(langs));
     settings = {
       ...settings, saveAs: saveAs.checked, container: container.value, height: Number(height.value), otherMode: otherMode.value,
-      ytdlpCookies: cookies.checked, ytCookies: ytCookies.checked, subs: subs.checked, thumbnail: thumbnail.checked, remuxTs: remuxTs.checked,
-      sponsorblock: sponsorblock.checked, playlists: playlists.checked, maxActive: Number(maxActive.value),
+      ytdlpCookies: cookies.checked, ytCookies: ytCookies.checked, subs: subs.checked,
+      thumbnail: thumbnail.checked, metadata: metadata.checked, remuxTs: remuxTs.checked,
+      sponsorblock: sponsorblock.value, playlists: playlists.checked,
+      skipHistoryDuplicates: skipHistoryDuplicates.checked,
+      maxActive: Number(maxActive.value),
       saveHistory: !neverSaveHistory.checked,
       showOtherTabDownloads: showOtherTabDownloads.checked,
       subLangs: /^[A-Za-z0-9.*,_-]{1,100}$/.test(langs) ? langs : 'en.*',
@@ -517,18 +804,33 @@ function settingsView() {
     };
     await chrome.storage.local.set({ settings });
     if (settings.container !== prevContainer || settings.height !== prevHeight) {
-      for (const s of ui.values()) { delete s.choice; delete s.userPicked; } // re-pick defaults
+      for (const s of ui.values()) { delete s.choice; delete s.userPicked; }
     }
     render();
   };
-  for (const c of [saveAs, container, height, otherMode, cookies, ytCookies, subs, thumbnail, remuxTs, sponsorblock, playlists, neverSaveHistory, showOtherTabDownloads, maxActive, subLangs, subfolder]) c.onchange = save;
+  for (const c of [saveAs, container, height, otherMode, cookies, ytCookies, subs, thumbnail, metadata, remuxTs, sponsorblock, playlists, skipHistoryDuplicates, neverSaveHistory, showOtherTabDownloads, maxActive, subLangs, subfolder]) c.onchange = save;
   for (const c of [subLangs, subfolder]) c.oninput = save;
+
   const forget = el('button', { className: 'link', textContent: 'Forget per-site choices', onclick: async () => {
     await chrome.storage.local.set({ siteModes: {} });
     forget.textContent = 'Forgotten';
   } });
 
-  // Helper status and yt-dlp updates (YouTube breaks old yt-dlp versions every few weeks).
+  const exportCookiesBtn = el('button', {
+    className: 'link',
+    textContent: 'Export this site’s cookies.txt (for Telegram bot)',
+    disabled: !/^https?:/.test(tab?.url || ''),
+    onclick: async () => {
+      if (!tab?.url) return;
+      const r = await send({ type: 'exportCookies', tabId: tab.id, url: tab.url }).catch(e => ({ error: e.message }));
+      if (r?.error) return showToast(r.error);
+      const blobUrl = URL.createObjectURL(new Blob([r.text], { type: 'text/plain' }));
+      await chrome.downloads.download({ url: blobUrl, filename: r.filename, conflictAction: 'uniquify', saveAs: true }).catch(() => {});
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
+      showToast(`Exported ${r.count} cookies`);
+    },
+  });
+
   const status = el('span', { className: 'status', textContent: 'Checking…' });
   const updateBtn = el('button', { className: 'link', textContent: 'Update yt-dlp', disabled: true });
   const checkHelper = async () => {
@@ -540,7 +842,7 @@ function settingsView() {
       status.classList.add('ok');
       updateBtn.disabled = false;
     } else {
-      status.textContent = r?.problem || r?.error || 'Not connected'; // problem: yt-dlp or FFmpeg moved since install
+      status.textContent = r?.problem || r?.error || 'Not connected';
       status.classList.add('err');
       updateBtn.disabled = !r?.version;
     }
@@ -562,6 +864,7 @@ function settingsView() {
     el('div', { className: 'panel' },
       el('label', { className: 'field' }, 'Save in this folder inside Downloads', subfolder),
       el('label', { className: 'field' }, 'Downloads at the same time (the rest wait)', maxActive),
+      el('label', { className: 'field' }, 'Skip videos already in download history', skipHistoryDuplicates),
       el('label', { className: 'field' }, 'Ask where to save (Scraper downloads)', saveAs),
       el('label', { className: 'field' }, 'Turn .ts stream downloads into .mp4 (needs the helper)', remuxTs),
       el('label', { className: 'field' }, 'Show active downloads from other tabs', showOtherTabDownloads),
@@ -570,14 +873,16 @@ function settingsView() {
       el('label', { className: 'field' }, 'Mode for sites other than YouTube', otherMode),
       forget),
     el('div', { className: 'panel' },
-      el('div', { className: 'panel-title', textContent: 'yt-dlp' }),
-      el('label', { className: 'field' }, 'Give yt-dlp my Chrome cookies for the site', cookies),
+      el('div', { className: 'panel-title', textContent: 'yt-dlp & Post-Processing' }),
+      el('label', { className: 'field' }, 'Give yt-dlp my browser cookies for the site', cookies),
       el('label', { className: 'field' }, '…also for YouTube (age-restricted, members-only)', ytCookies),
-      el('label', { className: 'field' }, 'Offer the whole playlist on YouTube playlist pages', playlists),
+      el('label', { className: 'field' }, 'Offer playlists & channel tabs on YouTube', playlists),
       el('label', { className: 'field' }, 'Add subtitles to the video', subs),
       el('label', { className: 'field' }, '…in these languages', subLangs),
-      el('label', { className: 'field' }, 'Add cover art and details (MP4, MP3, M4A)', thumbnail),
-      el('label', { className: 'field' }, 'Cut out sponsor segments (YouTube, SponsorBlock)', sponsorblock),
+      el('label', { className: 'field' }, 'Embed cover art / thumbnail', thumbnail),
+      el('label', { className: 'field' }, 'Embed title, artist & chapter metadata', metadata),
+      el('label', { className: 'field' }, 'SponsorBlock (YouTube)', sponsorblock),
+      exportCookiesBtn,
       el('div', { className: 'field' }, status, updateBtn)),
     el('div', { className: 'note', textContent: 'The Scraper / yt-dlp switch at the bottom is remembered per site.' }));
   checkHelper();
@@ -585,15 +890,17 @@ function settingsView() {
 
 function shortFile(path) {
   if (!path) return '';
+  const sep = IS_WIN ? '\\' : '/';
   const parts = path.split(/[\\/]+/).filter(Boolean);
   const dl = parts.findIndex(p => /^downloads$/i.test(p));
-  if (dl >= 0 && dl < parts.length - 1) return parts.slice(dl + 1).join('\\');
-  return parts.slice(-2).join('\\');
+  if (dl >= 0 && dl < parts.length - 1) return parts.slice(dl + 1).join(sep);
+  return parts.slice(-2).join(sep);
 }
 
 async function historyView() {
   activeView = 'history';
   const { history = [] } = await chrome.storage.local.get('history');
+  syncHistoryIndex(history);
   if (activeView !== 'history') return;
   const removeEntry = async entry => {
     const { history: latest = [] } = await chrome.storage.local.get('history');
@@ -630,10 +937,9 @@ function helpView() {
   activeView = 'help';
   const p = (...kids) => el('p', {}, ...kids);
   const ver = chrome.runtime.getManifest?.().version || '';
-  const installCmd = 'powershell -ExecutionPolicy Bypass -File native\\install.ps1';
+  const installCmd = IS_WIN ? 'powershell -ExecutionPolicy Bypass -File native\\install.ps1' : './native/install.sh';
   const copyText = (text, okMsg) => navigator.clipboard.writeText(text).then(() => showToast(okMsg), () => showToast('Couldn’t copy'));
 
-  // Live helper diagnostics right inside Help so troubleshooting is one click away.
   let lastHelper = null;
   const status = el('div', { className: 'status', textContent: 'Checking yt-dlp helper…' });
   const updateBtn = el('button', { className: 'link', textContent: 'Update yt-dlp', disabled: true });
@@ -692,16 +998,16 @@ function helpView() {
       el('div', { className: 'panel-title', textContent: 'Troubleshooting' }),
       faq('No video found on a page?',
         p('Start playing the video for a second, then click ', el('b', { textContent: 'Scan the page again' }), '. If the site uses a custom player, switch the bottom toggle to ', el('b', { textContent: 'yt-dlp' }), ' or paste the URL with the link button.')),
-      faq('YouTube download fails or says “Sign in to confirm”?',
-        p('YouTube changes often and breaks older yt-dlp builds. Click ', el('b', { textContent: 'Update yt-dlp' }), ' above and retry. For age-restricted or members-only videos, turn on ', el('b', { textContent: 'YouTube cookies' }), ' in Settings.')),
+      faq('YouTube download fails or asks to sign in?',
+        p('Click ', el('b', { textContent: 'Update yt-dlp' }), ' above if YouTube changed recently. For age-restricted or members-only videos, click ', el('b', { textContent: 'Retry with cookies' }), ' right on the card or enable YouTube cookies in Settings.')),
       faq('Helper not connected or FFmpeg moved?',
-        p('Run ', el('code', { textContent: installCmd }), ' from a normal PowerShell window inside the Tako folder, then click ↻ on ', el('code', { textContent: 'chrome://extensions' }), '.')),
+        p('Run ', el('code', { textContent: installCmd }), ' from the Tako folder, then reload Tako in your browser’s extensions page.')),
       faq('Why can’t Netflix / Disney+ / Prime Video be downloaded?',
-        p('Those streams use Widevine / PlayReady / FairPlay DRM and cannot be downloaded. Standard ', el('b', { textContent: 'AES-128' }), ' HLS streams are decrypted automatically.'))),
+        p('Those streams use Widevine / PlayReady / FairPlay DRM and cannot be downloaded. Standard ', el('b', { textContent: 'AES-128' }), ' HLS and unencrypted DASH streams work automatically.'))),
     el('div', { className: 'panel help' },
       el('div', { className: 'panel-title', textContent: 'Modes & Shortcuts' }),
-      p(el('b', { textContent: 'Scraper' }), ' grabs video files and HLS streams directly in Chrome using your login cookies. ', el('b', { textContent: 'yt-dlp' }), ' hands the page to yt-dlp (~1,800 sites, always used on YouTube).'),
-      p(el('kbd', { textContent: 'Alt+Shift+D' }), ' opens Tako · ', el('b', { textContent: 'Right-click' }), ' a video, link, or page for “Download … with Tako” · ', el('b', { textContent: 'Link icon' }), ' pastes any URL or playlist · ', el('b', { textContent: 'Arrow next to Download' }), ' has Save as, MP3 audio, Section clip, Preview, and Copy URL.')));
+      p(el('b', { textContent: 'Scraper' }), ' grabs video files, HLS, and DASH streams using your browser cookies. ', el('b', { textContent: 'yt-dlp' }), ' hands the page to yt-dlp (~1,800 sites, always used on YouTube).'),
+      p(el('kbd', { textContent: 'Alt+Shift+D' }), ' opens Tako · ', el('b', { textContent: 'Pick videos…' }), ' selects playlist items/ranges · ', el('b', { textContent: 'Arrow next to Download' }), ' has Save as, MP3 audio, Section clip, Preview, and Copy URL.')));
   checkHelper();
 }
 
@@ -735,12 +1041,17 @@ async function setMode(m) {
   if (res?.mode && res.mode !== mode) { mode = res.mode; render(); }
 }
 for (const b of $('mode').querySelectorAll('button')) b.onclick = () => setMode(b.dataset.mode);
-if (SIDE) {
+
+const canSidePanel = !!chrome.sidePanel?.open || !!FIREFOX_SIDEBAR?.open;
+if (!canSidePanel && !SIDE) {
+  $('btnSide').hidden = true;
+} else if (SIDE) {
   $('btnSide').title = 'Close side panel';
   $('btnSide').classList.add('on');
-  $('btnSide').onclick = () => window.close();
+  $('btnSide').onclick = () => { if (FIREFOX_SIDEBAR?.close) FIREFOX_SIDEBAR.close(); else window.close(); };
+} else if (FIREFOX_SIDEBAR?.open) {
+  $('btnSide').onclick = () => { FIREFOX_SIDEBAR.open(); window.close(); };
 } else {
-  // Known before any click: sidePanel.open must be called straight from the click, with no await before it.
   let ownWindow = null;
   chrome.windows.getCurrent().then(w => { ownWindow = w.id; }).catch(() => {});
   $('btnSide').onclick = async () => {
@@ -752,8 +1063,7 @@ if (SIDE) {
 }
 
 // ---------- live updates ----------
-// A rename, section time, open <select> or live preview is active: redraws would interrupt it.
-const interacting = () => [...ui.values()].some(s => s.editing || s.preview)
+const interacting = () => [...ui.values()].some(s => s.editing || s.preview || s.pickingPlaylist)
   || !!document.activeElement?.matches('input, select');
 let renderPending = false;
 function scheduleRender() {
@@ -769,6 +1079,12 @@ window.addEventListener('pagehide', () => {
 });
 
 chrome.runtime.onMessage.addListener(msg => {
+  if (!msg) return;
+  if (msg.type === 'queueState') {
+    queuePaused = !!msg.paused;
+    scheduleRender();
+    return;
+  }
   if (msg.type !== 'job') return;
   const before = jobsByItem.get(msg.itemId)?.state;
   jobsByItem.set(msg.itemId, msg);
@@ -776,8 +1092,7 @@ chrome.runtime.onMessage.addListener(msg => {
   if (!onThisTab && settings.showOtherTabDownloads !== false && msg.state !== before && msg.state === 'done') {
     showToast(`Saved: ${(msg.title || 'download').slice(0, 40)}`);
   }
-  // A download started, queued or finished: redraw so "Download all" and "other tabs" stay in sync.
-  if (msg.state !== before && ['starting', 'running', 'queued', 'done', 'error'].includes(msg.state)) {
+  if (msg.state !== before && ['starting', 'running', 'paused', 'queued', 'done', 'error'].includes(msg.state)) {
     if (interacting()) { renderPending = true; refreshCard(msg.itemId); }
     else { renderPending = false; render(); }
   } else {
@@ -789,15 +1104,18 @@ chrome.storage.session.onChanged.addListener(changes => {
   const c = tab && changes[`tab:${tab.id}`];
   if (!c) return;
   items = c.newValue?.items || [];
-  // Don't wipe a rename, open dropdown or preview; catch up once done.
   scheduleRender();
 });
 
-// Keep settings in sync if changed in another view (e.g. popup vs side panel).
 chrome.storage.local.onChanged.addListener(changes => {
-  if (!changes.settings?.newValue) return;
-  settings = { ...settings, ...changes.settings.newValue };
-  scheduleRender();
+  if (changes.history) {
+    syncHistoryIndex(changes.history.newValue || []);
+    scheduleRender();
+  }
+  if (changes.settings?.newValue) {
+    settings = { ...settings, ...changes.settings.newValue };
+    scheduleRender();
+  }
 });
 
 async function pageThumbnail(tabId) {
@@ -811,11 +1129,10 @@ async function pageThumbnail(tabId) {
   } catch { return ''; }
 }
 
-// `keepView`: the same page just finished loading, so leave Settings / History open if they are.
 let loadSeq = 0;
 async function load({ keepView = false } = {}) {
   const seq = ++loadSeq;
-  const forced = Number(new URLSearchParams(location.search).get('tab')); // popup.html?tab=<id> shows a given tab
+  const forced = Number(new URLSearchParams(location.search).get('tab'));
   const [nextTab] = forced ? [await chrome.tabs.get(forced).catch(() => null)] : await chrome.tabs.query({ active: true, currentWindow: true });
   if (seq !== loadSeq || !nextTab) return;
   tab = nextTab;
@@ -826,9 +1143,9 @@ async function load({ keepView = false } = {}) {
   items = res?.items || [];
   mode = res?.mode || 'scraper';
   locked = !!res?.locked;
+  queuePaused = !!res?.queuePaused;
   const liveJobs = (await send({ type: 'jobs' })) || [];
   if (seq !== loadSeq) return;
-  // Prune stale UI/job entries across tab switches so long-lived side panels don't accumulate state.
   const keepUi = new Set(items.map(i => i.id));
   const hadPreview = [...ui.values()].some(x => x.preview);
   for (const id of ui.keys()) if (!keepUi.has(id)) ui.delete(id);
@@ -837,20 +1154,21 @@ async function load({ keepView = false } = {}) {
   for (const [id, j] of jobsByItem) if (!keepUi.has(id) && !liveIds.has(id) && !isBusy(j)) jobsByItem.delete(id);
   for (const j of liveJobs) jobsByItem.set(j.itemId, j);
   render();
-  const forTab = tab.id; // the side panel may have moved to another tab by the time the page answers
+  const forTab = tab.id;
   pageThumbnail(forTab).then(t => { if (t && seq === loadSeq && tab?.id === forTab) { pageThumb = t; scheduleRender(); } });
 }
 
 (async () => {
-  const s = (await chrome.storage.local.get('settings')).settings;
-  if (s) settings = { ...settings, ...s };
+  const local = await chrome.storage.local.get(['settings', 'history']);
+  if (local.settings) settings = { ...settings, ...local.settings };
+  syncHistoryIndex(local.history || []);
   await load();
-  if (SIDE) { // the side panel follows the active tab
+  if (SIDE) {
     chrome.tabs.onActivated.addListener(() => load());
     chrome.tabs.onUpdated.addListener((id, info) => {
       if (id !== tab?.id) return;
-      if (info.url) load();                                              // a new page
-      else if (info.status === 'complete' && !interacting()) load({ keepView: true }); // storage changes catch up meanwhile
+      if (info.url) load();
+      else if (info.status === 'complete' && !interacting()) load({ keepView: true });
     });
   }
 })();

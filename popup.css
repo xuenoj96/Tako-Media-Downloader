@@ -164,3 +164,19 @@ footer .mode button:hover:not([aria-checked="true"]):not(:disabled) { background
 .hist .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hist-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .hist-off { margin: 0 2px 8px; }
+
+/* ---------- queue bar & playlist picker ---------- */
+.queue-bar { display: flex; align-items: center; justify-content: space-between; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.pl-picker { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; }
+.pl-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
+.pl-range { flex: 1; min-width: 110px; font: 12px ui-monospace, Consolas, monospace; color: var(--fg); background: var(--pill); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+.pl-range.bad { border-color: var(--err); }
+.pl-dup { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.pl-list { margin-top: 6px; max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 2px 0; }
+.pl-row { display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+.pl-row:hover { background: var(--pill); }
+.pl-row.saved .pl-t { opacity: .7; }
+.pl-idx { font-family: ui-monospace, Consolas, monospace; color: var(--muted); flex: none; }
+.pl-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-saved { font-size: 9px; font-weight: 700; text-transform: uppercase; color: var(--ok); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; flex: none; }
+.pl-dur { color: var(--muted); font-family: ui-monospace, Consolas, monospace; flex: none; }

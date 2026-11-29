@@ -18,7 +18,8 @@ const HEARTBEAT_MS = 10_000;     // keeps the background worker awake and in syn
 const running = new Map();       // jobId -> job
 const blobs = new Set();         // blob: URLs handed out and not yet revoked
 
-const toWorker = msg => chrome.runtime.sendMessage(msg).catch(() => undefined);
+let toWorker = msg => chrome.runtime.sendMessage(msg).catch(() => undefined);
+export function setOffscreenSink(fn) { toWorker = fn; }
 const cancelled = () => Object.assign(new Error('Cancelled'), { cancelled: true });
 const fail = (message, status = 0, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
@@ -412,14 +413,22 @@ async function runFile({ jobId, meta, url, filename }) {
 }
 
 // ---------- messages ----------
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  if (msg.target !== 'offscreen') return;
+export function handleOffscreenMessage(msg) {
   switch (msg.type) {
-    case 'ping': reply(true); break;                                  // "are you listening yet?"
-    case 'hls': if (!running.has(msg.jobId)) runHls(msg); reply(true); break;
-    case 'file': if (!running.has(msg.jobId)) runFile(msg); reply(true); break;
-    case 'cancel': running.get(msg.jobId)?.ctrl.abort(); reply(true); break;
-    case 'revoke': URL.revokeObjectURL(msg.blobUrl); blobs.delete(msg.blobUrl); reply(true); break;
-    case 'status': reply({ jobs: [...running.keys()], blobs: blobs.size }); break;
+    case 'ping': return true;
+    case 'hls': if (!running.has(msg.jobId)) runHls(msg); return true;
+    case 'file': if (!running.has(msg.jobId)) runFile(msg); return true;
+    case 'cancel': running.get(msg.jobId)?.ctrl.abort(); return true;
+    case 'revoke': URL.revokeObjectURL(msg.blobUrl); blobs.delete(msg.blobUrl); return true;
+    case 'status': return { jobs: [...running.keys()], blobs: blobs.size };
   }
-});
+  return undefined;
+}
+
+if (typeof location !== 'undefined' && location.pathname.endsWith('/offscreen.html') && globalThis.chrome?.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg?.target !== 'offscreen') return;
+    const res = handleOffscreenMessage(msg);
+    if (res !== undefined) reply(res);
+  });
+}

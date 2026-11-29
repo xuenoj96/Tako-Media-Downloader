@@ -10,10 +10,13 @@ bot/bot.lock
 __pycache__/
 *.pyc
 
-# Created by native/install.ps1 on each PC (contain local paths)
+# Created by native/install.ps1 or native/install.sh on each machine (contain local paths)
 native/config.json
 native/host.bat
+native/host.sh
 native/com.grabmoji.ytdlp.json
+native/com.grabmoji.ytdlp.firefox.json
+native/cookies/
 
 # Release archives (attached to GitHub Releases instead of git)
 release/

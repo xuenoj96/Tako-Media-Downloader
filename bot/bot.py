@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -87,16 +88,22 @@ def safe_name(s: str, max_len: int = 60) -> str:
     return s or "Tako Bot"
 
 
-if not NATIVE_PATH.exists():
-    sys.exit(f"Missing {NATIVE_PATH}. Install the native helper first: native\\install.ps1")
+IS_WIN = os.name == "nt"
+INSTALL_CMD = r"native\install.ps1" if IS_WIN else "./native/install.sh"
+UPGRADE_HINT = (
+    'run "winget upgrade yt-dlp.yt-dlp" in PowerShell'
+    if IS_WIN
+    else ('run "brew upgrade yt-dlp" in Terminal' if sys.platform == "darwin" else "upgrade yt-dlp with your package manager")
+)
+AUDIO_CHOICES = ("mp3", "m4a", "opus", "flac", "wav")
 
-NATIVE = load_json(NATIVE_PATH)
+NATIVE = load_json(NATIVE_PATH) if NATIVE_PATH.exists() else {}
 CFG = {**DEFAULTS, **(load_json(CFG_PATH) if CFG_PATH.exists() else {})}
 
-YTDLP = NATIVE.get("ytdlp", "")
+YTDLP = NATIVE.get("ytdlp", "yt-dlp")
 FFMPEG = NATIVE.get("ffmpeg", "")
 DENO = NATIVE.get("deno", "")
-FFPROBE = str(Path(FFMPEG).with_name("ffprobe.exe")) if FFMPEG else ""
+FFPROBE = str(Path(FFMPEG).with_name("ffprobe.exe" if IS_WIN else "ffprobe")) if FFMPEG else ""
 TASKKILL = r"C:\Windows\System32\taskkill.exe"
 ENV = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
 LIMIT = 2000 * 1024 * 1024  # Telegram: 4000 parts of 512 KB per file
@@ -181,22 +188,33 @@ def explain(err: str, url: str) -> str:
 
 
 async def kill_tree(proc) -> None:
-    # yt-dlp.exe starts a second copy of itself and FFmpeg: end the whole tree.
+    # yt-dlp starts child processes (including FFmpeg): terminate the whole tree on Windows, macOS, and Linux.
     if proc and proc.returncode is None:
-        try:
-            k = await asyncio.create_subprocess_exec(
-                TASKKILL, "/PID", str(proc.pid), "/T", "/F", stdout=DEVNULL, stderr=DEVNULL
-            )
-            await asyncio.wait_for(k.wait(), timeout=10)
-        except Exception:
+        if IS_WIN:
             try:
-                proc.kill()
-            except ProcessLookupError:
+                k = await asyncio.create_subprocess_exec(
+                    TASKKILL, "/PID", str(proc.pid), "/T", "/F", stdout=DEVNULL, stderr=DEVNULL
+                )
+                await asyncio.wait_for(k.wait(), timeout=10)
+                return
+            except Exception:
                 pass
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+                return
+            except OSError:
+                pass
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
 
 
 async def run(*args: str, timeout: float = 180) -> tuple[int, bytes, bytes]:
-    p = await asyncio.create_subprocess_exec(*args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, env=ENV, limit=STREAM_LIMIT)
+    p = await asyncio.create_subprocess_exec(
+        *args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, env=ENV, limit=STREAM_LIMIT, start_new_session=not IS_WIN
+    )
     try:
         out, err = await asyncio.wait_for(p.communicate(), timeout)
     except BaseException:
@@ -217,8 +235,8 @@ async def read_info(url: str, playlist: bool = False) -> dict:
             code, out, err = await run(YTDLP, *args, timeout=120)
         except FileNotFoundError:
             raise Failure(
-                "yt-dlp isn't where it was when the helper was installed (probably updated) — "
-                "run native\\install.ps1 again, then restart the bot."
+                f"yt-dlp isn't where it was when the helper was installed (probably updated) — "
+                f"run {INSTALL_CMD} again, then restart the bot."
             )
         except asyncio.TimeoutError:
             raise Failure("The site took too long to answer.")
@@ -246,10 +264,16 @@ def sizes_of(j: dict, heights: list[int]) -> tuple[dict, float]:
     return sizes, audio
 
 
-# ---------- choices -> yt-dlp arguments (same rules as native\host.ts) ----------
+# ---------- choices -> yt-dlp arguments (same rules as native/host.ts) ----------
 def format_args(choice: str) -> list[str]:
     if choice == "m4a":
         return ["-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a"]
+    if choice == "opus":
+        return ["-f", "ba[acodec=opus]/ba/b", "-x", "--audio-format", "opus", "--audio-quality", "0"]
+    if choice == "flac":
+        return ["-f", "ba/b", "-x", "--audio-format", "flac"]
+    if choice == "wav":
+        return ["-f", "ba/b", "-x", "--audio-format", "wav"]
     if choice == "mp3":
         return ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
     h = int(choice) if choice.isdigit() else 0
@@ -263,14 +287,16 @@ def format_args(choice: str) -> list[str]:
 
 def option_args(choice: str, section: tuple[str, str] | None) -> list[str]:
     out = []
-    audio = choice in ("mp3", "m4a")
+    audio = choice in AUDIO_CHOICES
     if section:
         out += ["--download-sections", f"*{section[0]}-{section[1]}"]
     if CFG["subtitles"] and not audio:
         langs = CFG["subtitle_langs"] if re.fullmatch(r"[A-Za-z0-9.*,_-]{1,100}", CFG["subtitle_langs"] or "") else "en.*"
         out += ["--embed-subs", "--sub-langs", f"{langs},-live_chat", "--sleep-subtitles", "1"]
     if CFG["embed_thumbnail"]:
-        out += ["--embed-thumbnail", "--embed-metadata"]
+        if choice != "wav":
+            out += ["--embed-thumbnail"]
+        out += ["--embed-metadata"]
     if CFG["sponsorblock"] and not section:
         out += ["--sponsorblock-remove", "sponsor"]
     return out
@@ -351,10 +377,26 @@ POST = [
 ]
 
 
-async def download(job: Job, url: str, choice: str, section, status: Status, prefix: str) -> dict:
-    tag = choice if choice in ("mp3", "m4a") else f"{choice}p" if choice.isdigit() else "best"
+async def download(
+    job: Job,
+    url: str,
+    choice: str,
+    section,
+    status: Status,
+    prefix: str,
+    *,
+    referer: str = "",
+    origin: str = "",
+) -> dict:
+    tag = choice if choice in AUDIO_CHOICES else f"{choice}p" if choice.isdigit() else "best"
     if section:
         tag += f" {section[0]}-{section[1]}".replace(":", ".")
+
+    hdr_args: list[str] = []
+    if referer:
+        hdr_args += ["--add-headers", f"Referer:{referer}"]
+    if origin:
+        hdr_args += ["--add-headers", f"Origin:{origin}"]
 
     TMP_ROOT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=TMP_ROOT, prefix="job_") as tmpdir:
@@ -364,6 +406,7 @@ async def download(job: Job, url: str, choice: str, section, status: Status, pre
             "--concurrent-fragments", str(CONCURRENT_FRAGMENTS),
             *RETRIES,
             *(["--ffmpeg-location", FFMPEG] if FFMPEG else []),
+            *hdr_args,
             "-P", f"home:{OUT}", "-P", f"temp:{tmpdir}",
             "-o", f"%(title).100B [%(id).40B] {tag}.%(ext)s",
             "--progress-template", "download:PROG|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
@@ -374,12 +417,12 @@ async def download(job: Job, url: str, choice: str, section, status: Status, pre
         ]
         try:
             job.proc = await asyncio.create_subprocess_exec(
-                YTDLP, *args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, env=ENV, limit=STREAM_LIMIT
+                YTDLP, *args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, env=ENV, limit=STREAM_LIMIT, start_new_session=not IS_WIN
             )
         except FileNotFoundError:
             raise Failure(
-                "yt-dlp isn't where it was when the helper was installed — "
-                "run native\\install.ps1 again, then restart the bot."
+                f"yt-dlp isn't where it was when the helper was installed — "
+                f"run {INSTALL_CMD} again, then restart the bot."
             )
 
         item, errs = None, []
@@ -445,14 +488,21 @@ async def download_scraped(
     status: Status,
     prefix: str,
 ) -> dict:
-    """Download a scraped HLS (including AES-128 encrypted) or direct video stream."""
-    audio_only = choice in ("mp3", "m4a")
+    """Download a scraped HLS (including AES-128 encrypted), MPEG-DASH, or direct video stream."""
+    audio_only = choice in AUDIO_CHOICES
     if audio_only:
         # Prefer a variant with a separate audio track, else the smallest variant to save bandwidth
         variant = next((v for v in media.variants if v.audio_url), media.variants[-1])
     else:
         idx = int(choice[1:]) if choice.startswith("s") and choice[1:].isdigit() else 0
         variant = media.variants[min(idx, len(media.variants) - 1)]
+
+    if variant.kind == "dash":
+        ytdlp_choice = choice if audio_only else (str(variant.height) if variant.height else "best")
+        res = await download(job, variant.url, ytdlp_choice, section, status, prefix, referer=variant.referer, origin=variant.origin)
+        res["title"] = media.title or res["title"]
+        res["uploader"] = res["uploader"] or media.host
+        return res
 
     ext = choice if audio_only else "mp4"
     tag = choice if audio_only else (variant.label or "best")
@@ -927,8 +977,8 @@ async def start_job(rid: str, req: Request, choice: str, *, edit_msg=None) -> No
 
 
 def pick_quick_scraped(media: scraper.ScrapedMedia, q: str) -> str:
-    if q == "mp3":
-        return "mp3"
+    if q in AUDIO_CHOICES:
+        return q
     if q == "best" or not q.isdigit():
         return "s0"
     target = int(q)
@@ -939,8 +989,11 @@ def pick_quick_scraped(media: scraper.ScrapedMedia, q: str) -> str:
 
 
 def choice_label(choice: str, req: Request | None = None) -> str:
-    if choice in ("mp3", "m4a", "best"):
-        return {"mp3": "🎵 MP3", "m4a": "🎵 M4A", "best": "🎬 Best"}[choice]
+    if choice in ("mp3", "m4a", "opus", "flac", "wav", "best"):
+        return {
+            "mp3": "🎵 MP3", "m4a": "🎵 M4A", "opus": "🎵 OPUS",
+            "flac": "🎵 FLAC", "wav": "🎵 WAV", "best": "🎬 Best",
+        }[choice]
     if choice.startswith("s") and choice[1:].isdigit() and req and req.scraped:
         idx = int(choice[1:])
         if 0 <= idx < len(req.scraped.variants):
@@ -966,7 +1019,7 @@ async def show_scraped_choices(msg, rid: str, req: Request, media: scraper.Scrap
         video_btns.append(b(text, f"s{idx}"))
 
     rows = [video_btns[i:i + 2] for i in range(0, len(video_btns), 2)]
-    rows.append([b("🎵 MP3", "mp3"), b("🎵 M4A", "m4a")])
+    rows.append([b("🎵 MP3", "mp3"), b("🎵 M4A", "m4a"), b("🎵 OPUS", "opus"), b("🎵 FLAC", "flac")])
     enc = "🔓 AES-128" if media.encryption == "aes-128" else ""
     length = clock(media.duration) if media.duration else ""
     meta = " · ".join(x for x in (media.host, length, enc) if x)
@@ -995,7 +1048,7 @@ async def show_choices(msg, rid: str, req: Request, info: dict) -> None:
     )
     video = [b(label(h), str(h)) for h in heights[:6]] or [b("🎬 Download", "best")]
     rows = [video[i:i + 2] for i in range(0, len(video), 2)]
-    rows.append([b("🎵 MP3" + (f" · {human(audio * scale)}" if audio else ""), "mp3"), b("🎵 M4A", "m4a")])
+    rows.append([b("🎵 MP3" + (f" · {human(audio * scale)}" if audio else ""), "mp3"), b("🎵 M4A", "m4a"), b("🎵 OPUS", "opus"), b("🎵 FLAC", "flac")])
     if "list=" in req.url:
         rows.append([Button.inline("📃 Whole playlist", f"pl:{rid}".encode())])
     who = info.get("uploader") or info.get("channel") or info.get("extractor_key") or ""
@@ -1006,7 +1059,7 @@ async def show_choices(msg, rid: str, req: Request, info: dict) -> None:
 
 async def open_link(chat, reply_to, url: str, section, playlist: bool = False, msg=None, force_scrape: bool = False) -> None:
     msg = msg or await client.send_message(chat, "🔎 Reading the link…", reply_to=reply_to)
-    use_scraper = force_scrape or scraper.direct_kind(url) == "hls"
+    use_scraper = force_scrape or scraper.direct_kind(url) in ("hls", "dash")
     ytdlp_err: Failure | None = None
     info: dict | None = None
 
@@ -1169,13 +1222,13 @@ def build_client() -> TelegramClient:
             try:
                 code, out, err = await run(YTDLP, "-U", timeout=300)
             except FileNotFoundError:
-                return await msg.edit("❌ yt-dlp wasn't found — run native\\install.ps1 on the PC.")
+                return await msg.edit(f"❌ yt-dlp wasn't found — run {INSTALL_CMD} on the machine.")
             except asyncio.TimeoutError:
                 return await msg.edit("❌ Update timed out.")
             lines = [l.strip() for l in (out + b"\n" + err).decode("utf-8", "replace").splitlines() if l.strip()]
             tail = "\n".join(lines[-3:]) or ("Up to date" if code == 0 else "Update failed")
             return await msg.edit(
-                tail + ("" if code == 0 else '\n\nIf it keeps failing, run "winget upgrade yt-dlp.yt-dlp" in PowerShell on the PC.')
+                tail + ("" if code == 0 else f"\n\nIf it keeps failing, {UPGRADE_HINT} on the host machine.")
             )
 
         force_scrape = cmd == "/scrape"
@@ -1274,14 +1327,20 @@ async def main() -> None:
     global client, lock
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the console's code page can't show every title
     setup_logging()
+    if not NATIVE_PATH.exists():
+        sys.exit(f"Missing {NATIVE_PATH}. Install the native helper first: {INSTALL_CMD}")
     missing = [k for k in ("api_id", "api_hash", "bot_token") if not CFG[k]]
     if missing:
-        sys.exit(f'Fill in {", ".join(missing)} in {CFG_PATH} first (see README.txt, "Telegram bot").')
+        sys.exit(f'Fill in {", ".join(missing)} in {CFG_PATH} first (see README.md, "Telegram bot").')
     # One copy at a time: a second one would answer every message too (and an old one keeps the old settings).
-    import msvcrt
     lock = open(HERE / "bot.lock", "a+")
     try:
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        if IS_WIN:
+            import msvcrt
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("The bot is already running in another window. Close that one first (to restart it).")
 

@@ -630,13 +630,20 @@ async def _run_ffmpeg(ffmpeg: str, args: list[str], env: dict[str, str], kill_tr
     proc = await asyncio.create_subprocess_exec(
         ffmpeg, *args, stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, env=env,
+        start_new_session=(os.name != "nt"),
     )
     try:
         _, err = await proc.communicate()
     except BaseException:
-        await kill_tree_fn(proc)
+        if kill_tree_fn:
+            await kill_tree_fn(proc)
+        else:
+            proc.kill()
         raise
     return proc.returncode, err
+
+
+AUDIO_CHOICES = ("mp3", "m4a", "opus", "flac", "wav")
 
 
 async def remux_to_output(
@@ -651,7 +658,7 @@ async def remux_to_output(
     env: dict[str, str],
     kill_tree_fn,
 ) -> Path:
-    """Remux raw HLS (.ts/.fmp4) or direct file into final MP4/MP3/M4A via FFmpeg."""
+    """Remux raw HLS (.ts/.fmp4) or direct file into final MP4/MP3/M4A/OPUS/FLAC/WAV via FFmpeg."""
     if not ffmpeg or not Path(ffmpeg).exists():
         # No FFmpeg available: move raw file directly
         shutil.move(str(video_raw), str(out_path))
@@ -666,13 +673,19 @@ async def remux_to_output(
         args = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, "-vn", "-c:a", "libmp3lame", "-q:a", "0", str(out_path)]
     elif choice == "m4a":
         args = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, "-vn", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_path)]
+    elif choice == "opus":
+        args = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, "-vn", "-c:a", "libopus", "-b:a", "160k", str(out_path)]
+    elif choice == "flac":
+        args = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, "-vn", "-c:a", "flac", str(out_path)]
+    elif choice == "wav":
+        args = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, "-vn", "-c:a", "pcm_s16le", str(out_path)]
     else:
         map_args = ["-map", "0:v:0", "-map", "1:a:0"] if audio_raw else ["-map", "0:v?", "-map", "0:a?"]
         bsf = ["-bsf:a", "aac_adtstoasc"] if is_ts else []
         args = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, *map_args, "-c", "copy", *bsf, "-movflags", "+faststart", str(out_path)]
 
     code, err = await _run_ffmpeg(ffmpeg, args, env, kill_tree_fn)
-    if code != 0 and is_ts and choice not in ("mp3", "m4a"):
+    if code != 0 and is_ts and choice not in AUDIO_CHOICES:
         # Retry without aac_adtstoasc (e.g. if audio is MP3/AC3 inside MPEG-TS)
         map_args = ["-map", "0:v:0", "-map", "1:a:0"] if audio_raw else ["-map", "0:v?", "-map", "0:a?"]
         args_retry = ["-hide_banner", "-loglevel", "error", "-y", *inputs, *trim_args, *map_args, "-c", "copy", "-movflags", "+faststart", str(out_path)]
@@ -716,7 +729,7 @@ async def download_hls(
             await _download_media_stream(session, audio_url, raw_audio, parallel=parallel)
 
     if on_stage:
-        await on_stage("⚙️ Converting audio…" if choice in ("mp3", "m4a") else "⚙️ Remuxing to MP4…")
+        await on_stage("⚙️ Converting audio…" if choice in AUDIO_CHOICES else "⚙️ Remuxing to MP4…")
 
     return await remux_to_output(
         ffmpeg, raw_video, raw_audio, out_path,
@@ -813,9 +826,9 @@ async def download_direct_file(
                     raise HlsError(f"Download kept failing ({e})")
                 await asyncio.sleep(min(30.0, 2 ** max(0, attempt - 1)))
 
-    if choice in ("mp3", "m4a") or section or out_path.suffix.lower() != raw_file.suffix.lower():
+    if choice in AUDIO_CHOICES or section or out_path.suffix.lower() != raw_file.suffix.lower():
         if on_stage:
-            await on_stage("⚙️ Converting audio…" if choice in ("mp3", "m4a") else "⚙️ Remuxing to MP4…")
+            await on_stage("⚙️ Converting audio…" if choice in AUDIO_CHOICES else "⚙️ Remuxing to MP4…")
         return await remux_to_output(
             ffmpeg, raw_file, None, out_path,
             choice=choice, section=section, is_ts=raw_file.suffix.lower() == ".ts",
