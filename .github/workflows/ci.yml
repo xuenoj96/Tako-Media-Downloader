@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS minutes count 10x on private repos, so macOS is only tested when a version tag (v*) is pushed,
+        # i.e. right before a release is built. Every push and pull request still runs on Linux and Windows.
+        os: ${{ startsWith(github.ref, 'refs/tags/v') && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
 
     steps:
       - name: Checkout repository
