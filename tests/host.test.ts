@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   buildFfmpegArgs, formatArgs, formatNetscapeCookies, isValidLocalPath,
-  optionArgs, outDirFor, safeBase, sizesOf, urlToPath,
+  isYouTubeUrl, optionArgs, outDirFor, safeBase, sizesOf, splitIntoRanges, urlToPath,
 } from '../native/host.ts';
 
 Deno.test('formatArgs builds expected yt-dlp arguments for video and audio containers', () => {
@@ -90,4 +90,30 @@ Deno.test('sizesOf and buildFfmpegArgs compute sizes and FFmpeg flags accurately
   const ffAudio = buildFfmpegArgs('/tmp/in.mp4', '/tmp/out.opus', { kind: 'audio', container: 'opus' }, { start: '0:30', end: '1:00' });
   assert.ok(ffAudio.includes('-ss'));
   assert.ok(ffAudio.includes('libopus'));
+});
+
+Deno.test('splitIntoRanges covers YouTube files exactly, drops their HLS twin, and leaves other formats alone', () => {
+  const MB = 1 << 20;
+  const yt = (o: Record<string, unknown>) => ({
+    protocol: 'https', url: 'https://r1.googlevideo.com/videoplayback?itag=299', downloader_options: { http_chunk_size: 10 * MB },
+    height: 1080, fps: 60, vcodec: 'avc1.64002A', dynamic_range: 'SDR', ...o,
+  });
+  const { formats } = splitIntoRanges({ formats: [
+    yt({ format_id: 'big', filesize: 25 * MB }),
+    yt({ format_id: 'small', filesize: 5 * MB }),
+    yt({ format_id: 'nosize' }),
+    yt({ format_id: 'other', filesize: 25 * MB, url: 'https://example.com/v.mp4' }),
+    { format_id: 'twin', protocol: 'm3u8_native', height: 1080, fps: 60, vcodec: 'avc1.64002A', dynamic_range: 'SDR' },
+    { format_id: 'hls4k', protocol: 'm3u8_native', height: 2160, fps: 60, vcodec: 'vp09.00.51.08', dynamic_range: 'SDR' },
+  ] });
+  assert.deepEqual(formats.map((f: any) => f.format_id), ['big', 'small', 'nosize', 'other', 'hls4k']);
+  const ranges = formats[0].fragments.map((f: any) => new URL(f.url).searchParams.get('range'));
+  assert.deepEqual(ranges, [`0-${10 * MB - 1}`, `${10 * MB}-${20 * MB - 1}`, `${20 * MB}-${25 * MB - 1}`]);
+  assert.equal(formats[0].protocol, 'http_dash_segments');
+  for (const f of formats.slice(1)) assert.ok(!f.fragments);
+});
+
+Deno.test('isYouTubeUrl accepts YouTube hosts only', () => {
+  for (const u of ['https://www.youtube.com/watch?v=x', 'https://youtu.be/x', 'https://m.youtube.com/watch?v=x']) assert.ok(isYouTubeUrl(u));
+  for (const u of ['https://notyoutube.com/x', 'https://youtube.com.evil.test/x', 'nonsense']) assert.ok(!isYouTubeUrl(u));
 });

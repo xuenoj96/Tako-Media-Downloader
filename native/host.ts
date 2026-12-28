@@ -18,12 +18,12 @@
 //      {action: "postprocess", path, format?, section?}        -> converts/trims a browser-downloaded media file via ffmpeg
 //      {action: "reveal", path}                                -> shows a file in Explorer / Finder / file manager
 
-export const HELPER_VERSION = "0.9.0";
+export const HELPER_VERSION = "0.10.0";
 export const IS_WIN = Deno.build.os === "windows";
 export const IS_MAC = Deno.build.os === "darwin";
 export const SEP = IS_WIN ? "\\" : "/";
 
-type HostConfig = { ytdlp: string; ffmpeg: string; deno: string; outDir: string; pkill?: string; opener?: string };
+type HostConfig = { ytdlp: string; ffmpeg: string; deno: string; outDir: string; pkill?: string; opener?: string; cacheDir?: string };
 let cfg: HostConfig = { ytdlp: "yt-dlp", ffmpeg: "ffmpeg", deno: "", outDir: "." };
 
 const TASKKILL = "C:\\Windows\\System32\\taskkill.exe";
@@ -292,6 +292,92 @@ async function sweepOldCookies() {
   } catch { /* no folder yet */ }
 }
 
+// ---------- YouTube: reuse the look-up, download in parallel ----------
+// Reading a YouTube page takes yt-dlp about 3 s, and the panel has already done it by the time Download is
+// clicked. The result is kept in cfg.cacheDir (in memory under /run/user, private to this user) and handed back
+// with --load-info-json. The media links in it expire after about 6 hours, so it's used for at most 5.
+const CACHE_MS = 5 * 3600_000;
+const CACHE_KEEP = 20;           // newest look-ups kept
+const CHUNK = 10 << 20;          // the range size yt-dlp itself uses for YouTube
+const YT_PARALLEL = 4;           // more gave no extra speed
+const FRAGMENTS_PARALLEL = 8;    // HLS / DASH fragments on every other site
+
+export const isYouTubeUrl = (u: string) => {
+  try { return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(u).hostname); } catch { return false; }
+};
+const hasCookies = (c: unknown) => Array.isArray(c) && c.length > 0;
+
+// Look-ups made with and without cookies are kept apart.
+async function cachePath(url: string, cookies: unknown) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${hasCookies(cookies)}\n${url}`));
+  return `${cfg.cacheDir}/info-${[...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("")}.json`;
+}
+
+async function writePrivate(path: string, text: string) {
+  await Deno.mkdir(cfg.cacheDir!, { recursive: true, mode: 0o700 });
+  await Deno.writeTextFile(path, text, { mode: 0o600 });
+}
+
+async function saveInfo(url: string, cookies: unknown, text: string) {
+  if (!cfg.cacheDir) return;
+  const tmp = `${cfg.cacheDir}/tmp-${crypto.randomUUID()}.json`;
+  try {
+    await writePrivate(tmp, text);
+    await Deno.rename(tmp, await cachePath(url, cookies));
+  } catch { await Deno.remove(tmp).catch(() => {}); }
+}
+
+async function loadInfo(url: string, cookies: unknown): Promise<any | null> {
+  if (!cfg.cacheDir) return null;
+  try {
+    const path = await cachePath(url, cookies);
+    const { mtime } = await Deno.stat(path);
+    if (!mtime || Date.now() - mtime.getTime() > CACHE_MS) return null;
+    return JSON.parse(await Deno.readTextFile(path));
+  } catch { return null; }
+}
+
+async function sweepCache() {
+  if (!cfg.cacheDir) return;
+  try {
+    const found: { path: string; time: number; info: boolean }[] = [];
+    for await (const f of Deno.readDir(cfg.cacheDir)) {
+      if (!/^(info|run|tmp)-.*\.json$/.test(f.name)) continue;
+      const path = `${cfg.cacheDir}/${f.name}`;
+      const st = await Deno.stat(path).catch(() => null);
+      if (st?.mtime) found.push({ path, time: st.mtime.getTime(), info: f.name.startsWith("info-") });
+    }
+    const old = found.filter(f => Date.now() - f.time > CACHE_MS);
+    const extra = found.filter(f => f.info).sort((a, b) => b.time - a.time).slice(CACHE_KEEP);
+    await Promise.all([...new Set([...old, ...extra])].map(f => Deno.remove(f.path).catch(() => {})));
+  } catch { /* no folder yet */ }
+}
+
+// yt-dlp fetches YouTube files as 10 MB ranges, one after another. Listing the ranges as fragments (what its own
+// "formats=dashy" does) lets it fetch several at once. Formats without an exact size stay as they are.
+// yt-dlp ranks HLS above fragments, so the HLS twin of a split format goes, or it would be picked instead.
+export function splitIntoRanges(j: any) {
+  const twin = (f: any) => [f.height, Math.round(f.fps || 0), f.dynamic_range, String(f.vcodec).split(".")[0].replace("vp09", "vp9")].join("|");
+  const split = new Set<string>();
+  for (const f of j.formats || []) {
+    if (f.protocol !== "https" || !f.downloader_options?.http_chunk_size || !(f.filesize > CHUNK)) continue;
+    let u: URL;
+    try { u = new URL(f.url); } catch { continue; }
+    if (!/\.googlevideo\.com$/i.test(u.hostname)) continue;
+    const fragments: { url: string }[] = [];
+    for (let start = 0; start < f.filesize; start += CHUNK) {
+      u.searchParams.set("range", `${start}-${Math.min(start + CHUNK, f.filesize) - 1}`);
+      fragments.push({ url: u.href });
+    }
+    f.protocol = "http_dash_segments";
+    f.fragments = fragments;
+    delete f.downloader_options;
+    if (f.vcodec && f.vcodec !== "none") split.add(twin(f));
+  }
+  j.formats = (j.formats || []).filter((f: any) => !(/^m3u8/.test(f.protocol || "") && f.height && split.has(twin(f))));
+  return j;
+}
+
 // ---------- yt-dlp ----------
 let child = null as Deno.ChildProcess | null;       // yt-dlp
 let remuxChild = null as Deno.ChildProcess | null;  // ffmpeg (.ts -> .mp4 or postprocess)
@@ -350,6 +436,7 @@ async function info(url: string, cookies?: unknown, playlist = false) {
       info: { title: j.title, count, entries, thumbnail: thumb, uploader: j.uploader || j.channel || "", url: j.webpage_url || url, playlist: true },
     });
   }
+  if (isYouTubeUrl(url) && !j.is_live && /^(not_live|was_live)$/.test(j.live_status || "not_live")) await saveInfo(url, cookies, decode(r.stdout));
   const heights = [...new Set<number>((j.formats || [])
     .filter((f: any) => f.vcodec && f.vcodec !== "none" && f.height)
     .map((f: any) => f.height))].sort((a, b) => b - a);
@@ -367,8 +454,6 @@ async function info(url: string, cookies?: unknown, playlist = false) {
 async function download({ url, format, name, referer, cookies, options = {} }: { url: string; format?: Format; name?: string; referer?: string; cookies?: unknown; options?: Options }) {
   if (!isHttp(url)) return send({ type: "done", ok: false, error: "Only http(s) links are supported" });
   if (child) return send({ type: "done", ok: false, error: "A download is already running" });
-  if (!(await ffmpegRuns())) return send({ type: "done", ok: false, error: moved("FFmpeg") });
-
   const playlist = !!options.playlist;
   // No line breaks in a header value (they would start a new header).
   const ref = typeof referer === "string" ? referer.replace(/[\r\n]/g, "") : undefined;
@@ -376,10 +461,22 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
   if (isHttp(ref)) { try { refOrigin = new URL(ref!).origin; } catch { /* ignore */ } }
   const dir = outDirFor(options.subfolder);
   const archiveArgs = options.archive ? ["--download-archive", `${cfg.outDir.replace(/[\\/]+$/, "")}${SEP}.tako-archive.txt`] : [];
-  const jar = await cookieFile(cookies);
+  const [hasFfmpeg, jar, outTpl, known] = await Promise.all([
+    ffmpegRuns(), cookieFile(cookies), outputTemplate(name, dir, playlist),
+    !playlist && isYouTubeUrl(url) ? loadInfo(url, cookies) : null,
+  ]);
+  let infoFile: string | null = null;
   try {
-    const outTpl = await outputTemplate(name, dir, playlist);
+    if (!hasFfmpeg) return send({ type: "done", ok: false, error: moved("FFmpeg") });
     if (disconnected) return;
+    const section = optionArgs(format, options).includes("--download-sections"); // cut by ffmpeg, which needs the plain link
+    if (known) {
+      const path = `${cfg.cacheDir}/run-${crypto.randomUUID()}.json`;
+      activeJars.add(path);
+      infoFile = path;
+      try { await writePrivate(path, JSON.stringify(section ? known : splitIntoRanges(known))); }
+      catch { await dropFile(path); infoFile = null; }
+    }
     const args = [
       ...UTF8,
       ...jsRuntimeArgs(),
@@ -388,8 +485,8 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
       ...optionArgs(format, options),
       ...archiveArgs,
       ...(playlist ? ["--yes-playlist", "--ignore-errors"] : ["--no-playlist"]),
-      "--newline", "--progress", "--color", "never", "--no-warnings",
-      "--retries", "15", "--fragment-retries", "30", "--file-access-retries", "10", "--socket-timeout", "45",
+      "--newline", "--progress", "--progress-delta", "0.25", "--color", "never", "--no-warnings",
+      "--retries", "15", "--file-access-retries", "10", "--socket-timeout", "45",
       "--retry-sleep", "http:exp=1:30", "--retry-sleep", "fragment:exp=1:30",
       "--ffmpeg-location", cfg.ffmpeg,
       "-P", dir,
@@ -398,36 +495,23 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
       "--progress-template", "postprocess:POST|%(progress.status)s|%(progress.postprocessor)s",
       "--print", "after_move:FILE|%(filepath)s",
       ...(refOrigin ? ["--add-headers", `Referer:${ref}`, "--add-headers", `Origin:${refOrigin}`] : []),
-      "--", url, // "--" so a URL can never be read as an option
     ];
+    // A missing range would leave a hole in the file, so there it's an error; and few retries, because the
+    // plain run below is the better answer to links that stopped working.
+    const fromInfo = (path: string) => ["-N", String(YT_PARALLEL), "--fragment-retries", "4", "--abort-on-unavailable-fragments", "--load-info-json", path];
+    // "--" so a URL can never be read as an option
+    const fromUrl = ["-N", String(FRAGMENTS_PARALLEL), "--fragment-retries", "30", "--", url];
 
     cancelled = false;
-    child = spawnTool(cfg.ytdlp, "yt-dlp", { args, stdin: "null", stdout: "piped", stderr: "piped", env: ENV });
-
-    const files: string[] = [];
-    const errors: string[] = [];
-    const out = (async () => {
-      for await (const line of lines(child!.stdout)) {
-        if (line.startsWith("PROG|")) {
-          const [, percent, speed, eta, vcodec, index, count] = line.split("|").map(s => s.trim());
-          const n = (s: string) => (/^\d+$/.test(s) ? Number(s) : undefined);
-          send({ type: "progress", percent: parseFloat(percent) || 0, speed, eta, phase: vcodec === "none" ? "audio" : "video", index: n(index), count: n(count) });
-        } else if (line.startsWith("POST|")) {
-          const pp = line.split("|")[2] || "";
-          send({ type: "status", text: /Merger/i.test(pp) ? "Merging video and audio…" : /ExtractAudio/i.test(pp) ? "Converting audio…"
-            : /EmbedSubtitle/i.test(pp) ? "Adding subtitles…" : /EmbedThumbnail|Metadata/i.test(pp) ? "Adding cover art and details…"
-            : /SponsorBlock|ModifyChapters/i.test(pp) ? "Cutting out sponsor segments…" : "Finishing…" });
-        } else if (line.startsWith("FILE|")) {
-          files.push(line.slice(5));
-        }
-      }
-    })();
-    const err = (async () => {
-      for await (const line of lines(child!.stderr)) if (line.startsWith("ERROR")) errors.push(line.replace(/^ERROR:\s*/, ""));
-    })();
-
-    const { code } = await child.status;
-    await Promise.all([out, err]);
+    if (infoFile) {
+      const r = await runYtdlp([...args, ...fromInfo(infoFile)]);
+      if (cancelled) return send({ type: "done", ok: false, cancelled: true, error: "Cancelled" });
+      if (r.code === 0) return send({ type: "done", ok: true, file: r.files.at(-1) || "" });
+      await Deno.remove(await cachePath(url, cookies)).catch(() => {});
+      if (disconnected) return;
+      send({ type: "status", text: "Reading the page again…" });
+    }
+    const { code, files, errors } = await runYtdlp([...args, ...fromUrl]);
     if (cancelled) return send({ type: "done", ok: false, cancelled: true, error: "Cancelled" });
     if (code === 0) return send({ type: "done", ok: true, file: files.at(-1) || "" });
     if (playlist && files.length) {
@@ -436,8 +520,54 @@ async function download({ url, format, name, referer, cookies, options = {} }: {
     send({ type: "done", ok: false, error: errors.at(-1) || `yt-dlp exited with code ${code}` });
   } finally {
     child = null;
-    await dropFile(jar);
+    if (cancelled && !playlist) await dropFragments(dir, outTpl);
+    await Promise.all([dropFile(jar), dropFile(infoFile)]);
   }
+}
+
+// Parallel downloads leave one small file per unfinished fragment when cancelled; remove this download's.
+// (Only for a named download: otherwise the file name isn't known here.)
+async function dropFragments(dir: string, outTpl: string) {
+  const base = outTpl.replace(/%\(ext\)s$/, "").replace(/%%/g, "%");
+  if (/%\(/.test(base)) return;
+  try {
+    for await (const f of Deno.readDir(dir)) {
+      if (f.isFile && f.name.startsWith(base) && /^(f[\w-]+\.)?\w+\.part-Frag\d+(\.part)?$/.test(f.name.slice(base.length))) {
+        await Deno.remove(`${dir}${SEP}${f.name}`).catch(() => {});
+      }
+    }
+  } catch { /* folder not there or not readable */ }
+}
+
+// Runs one yt-dlp download, passing its progress on to the extension.
+async function runYtdlp(args: string[]) {
+  child = spawnTool(cfg.ytdlp, "yt-dlp", { args, stdin: "null", stdout: "piped", stderr: "piped", env: ENV });
+
+  const files: string[] = [];
+  const errors: string[] = [];
+  const out = (async () => {
+    for await (const line of lines(child!.stdout)) {
+      if (line.startsWith("PROG|")) {
+        const [, percent, speed, eta, vcodec, index, count] = line.split("|").map(s => s.trim());
+        const n = (s: string) => (/^\d+$/.test(s) ? Number(s) : undefined);
+        send({ type: "progress", percent: parseFloat(percent) || 0, speed, eta, phase: vcodec === "none" ? "audio" : "video", index: n(index), count: n(count) });
+      } else if (line.startsWith("POST|")) {
+        const pp = line.split("|")[2] || "";
+        send({ type: "status", text: /Merger/i.test(pp) ? "Merging video and audio…" : /ExtractAudio/i.test(pp) ? "Converting audio…"
+          : /EmbedSubtitle/i.test(pp) ? "Adding subtitles…" : /EmbedThumbnail|Metadata/i.test(pp) ? "Adding cover art and details…"
+          : /SponsorBlock|ModifyChapters/i.test(pp) ? "Cutting out sponsor segments…" : "Finishing…" });
+      } else if (line.startsWith("FILE|")) {
+        files.push(line.slice(5));
+      }
+    }
+  })();
+  const err = (async () => {
+    for await (const line of lines(child!.stderr)) if (line.startsWith("ERROR")) errors.push(line.replace(/^ERROR:\s*/, ""));
+  })();
+
+  const { code } = await child.status;
+  await Promise.all([out, err]);
+  return { code, files, errors };
 }
 
 // yt-dlp starts further processes (a second copy of itself on Windows, and ffmpeg); kill the whole tree,
@@ -565,6 +695,7 @@ async function main() {
   globalThis.addEventListener("unhandledrejection", e => e.preventDefault());
   cfg = JSON.parse(await Deno.readTextFile(new URL("./config.json", import.meta.url)));
   sweepOldCookies();
+  sweepCache();
 
   while (true) {
     const msg = await readMessage();

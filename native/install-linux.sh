@@ -71,6 +71,13 @@ if [[ -z "$OUT_DIR" || ! -d "$OUT_DIR" ]]; then
 fi
 mkdir -p "$OUT_DIR"
 
+# YouTube look-ups are kept here (memory-backed, private, emptied at logout) so a download needn't repeat them.
+# Without a runtime folder the helper simply doesn't keep any.
+CACHE_DIR=""
+if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR" && "$XDG_RUNTIME_DIR" != *,* ]]; then
+  CACHE_DIR="$XDG_RUNTIME_DIR/tako-ytdlp"
+fi
+
 json_escape() {
   local s="$1"
   s="${s//\\/\\\\}"
@@ -85,7 +92,8 @@ cat > "$HERE/config.json" <<EOF
   "deno": "$(json_escape "$DENO")",
   "outDir": "$(json_escape "$OUT_DIR")",
   "pkill": "$(json_escape "$PKILL")",
-  "opener": "$(json_escape "$OPENER")"
+  "opener": "$(json_escape "$OPENER")",
+  "cacheDir": "$(json_escape "$CACHE_DIR")"
 }
 EOF
 
@@ -95,7 +103,7 @@ ALLOW_RUN="$YTDLP,$FFMPEG"
 
 cat > "$HERE/host.sh" <<EOF
 #!/usr/bin/env bash
-exec "$DENO" run --quiet --no-config --no-prompt --allow-read="$HERE,$OUT_DIR" --allow-write="$HERE/cookies,$OUT_DIR" --allow-run="$ALLOW_RUN" "$HERE/host.ts"
+exec "$DENO" run --quiet --no-config --no-prompt --allow-read="$HERE,$OUT_DIR${CACHE_DIR:+,$CACHE_DIR}" --allow-write="$HERE/cookies,$OUT_DIR${CACHE_DIR:+,$CACHE_DIR}" --allow-run="$ALLOW_RUN" "$HERE/host.ts"
 EOF
 chmod +x "$HERE/host.sh"
 
